@@ -1,1 +1,117 @@
-<h1>Labyrinth Game</h1>
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Labyrinth 6x6</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="app">
+    <!-- タイトル画面 -->
+    <section id="screen-title" class="screen active">
+      <h1>Labyrinth 6×6</h1>
+      <p class="lead">役割を選んでください（4人対応：対戦2 / 観戦2）</p>
+      <div class="role-grid">
+        <button class="role-btn" data-role="A">プレイヤー A</button>
+        <button class="role-btn" data-role="B">プレイヤー B</button>
+        <button class="role-btn" data-role="C">観戦者 C</button>
+        <button class="role-btn" data-role="D">観戦者 D</button>
+      </div>
+    </section>
+
+    <!-- 迷路作成画面（A / B 用） -->
+    <section id="screen-setup" class="screen">
+      <header class="bar">
+        <button id="btn-back-title-setup" class="ghost">役割変更</button>
+        <strong id="setup-role-label">プレイヤー A の迷路作成</strong>
+      </header>
+      <p class="hint">
+        相手が探索する迷路を作成します。モードを選んでタップしてください。
+      </p>
+      <div class="toolbar">
+        <button class="mode-btn active" data-mode="start">スタート</button>
+        <button class="mode-btn" data-mode="goal">ゴール</button>
+        <button class="mode-btn" data-mode="wall">壁（辺をタップ）</button>
+      </div>
+      <div class="status-row">
+        <span id="wall-count">壁: 0 / 20</span>
+        <span id="bfs-status">BFS: 未検証</span>
+      </div>
+
+      <div id="setup-board" class="board" aria-label="迷路作成ボード"></div>
+
+      <div class="actions">
+        <button id="btn-clear-walls" class="ghost">壁クリア</button>
+        <button id="btn-validate-export" class="primary">検証してコード発行</button>
+      </div>
+
+      <div id="setup-errors" class="errors"></div>
+      <label class="field">
+        <span>自分の迷路共有コード（相手へ渡す）</span>
+        <textarea id="my-maze-code" rows="3" readonly></textarea>
+      </label>
+      <button id="btn-to-play" class="primary" disabled>対戦画面へ進む</button>
+    </section>
+
+    <!-- 対戦・観戦画面 -->
+    <section id="screen-play" class="screen">
+      <header class="bar">
+        <button id="btn-back-title-play" class="ghost">役割変更</button>
+        <strong id="play-header">ターン 0</strong>
+      </header>
+
+      <div id="player-import-box" class="panel">
+        <label class="field">
+          <span>相手の迷路コードを取り込む</span>
+          <textarea id="opponent-maze-code" rows="2" placeholder="相手から受け取ったコードを貼り付け"></textarea>
+        </label>
+        <button id="btn-import-opponent" class="secondary">相手迷路を反映</button>
+      </div>
+
+      <div id="observer-import-box" class="panel hidden">
+        <label class="field">
+          <span>Aの迷路コード</span>
+          <textarea id="obs-code-a" rows="2"></textarea>
+        </label>
+        <label class="field">
+          <span>Bの迷路コード</span>
+          <textarea id="obs-code-b" rows="2"></textarea>
+        </label>
+        <button id="btn-obs-load" class="secondary">観戦盤面を反映</button>
+      </div>
+
+      <div id="play-status" class="status-banner">待機中</div>
+      <div id="play-board" class="board" aria-label="対戦ボード"></div>
+
+      <!-- B方式 十字ボタン -->
+      <div id="dpad-box" class="dpad-wrap">
+        <div class="dpad">
+          <button class="dir-btn" data-dir="U">▲</button>
+          <button class="dir-btn" data-dir="L">◀</button>
+          <div class="dpad-center">滑走</div>
+          <button class="dir-btn" data-dir="R">▶</button>
+          <button class="dir-btn" data-dir="D">▼</button>
+        </div>
+        <div class="simultaneous-box">
+          <label class="field">
+            <span>同時ターン解決用：相手の直前手（ローカル検証用）</span>
+            <select id="sim-opp-move">
+              <option value="U">U（上）</option>
+              <option value="D">D（下）</option>
+              <option value="L">L（左）</option>
+              <option value="R">R（右）</option>
+            </select>
+          </label>
+          <button id="btn-step" class="primary">この手で1ターン進める</button>
+        </div>
+      </div>
+
+      <div id="play-log" class="log"></div>
+    </section>
+  </main>
+
+  <script src="./engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
