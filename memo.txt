@@ -1,0 +1,20 @@
+mkdir -p ~/game/logic ~/game/docs/assets
+cd ~/game
+
+git init -b main
+
+cat << 'EOF' > .gitignore
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+.venv/
+EOF
+
+echo "# Labyrinth Game" > README.md
+echo "<h1>Labyrinth Game</h1>" > docs/index.html
+
+git add .
+git commit -m "Initial commit"
+git remote add origin https://github.com/kouki0622/labyrinth-game.git
+git push -u origin main
