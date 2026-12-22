@@ -30,6 +30,7 @@
         winner: null,
         finishedAt: null,
         mazes: {},
+        mazesMeta: {},
         moves: {},
         positions: { A: [0, 0], B: [0, 0] },
         seats: { A: null, B: null, observers: {} },
@@ -95,6 +96,10 @@
         return roomRef(code).child(`mazes/${role}`).set(encodedMaze);
       },
 
+      saveMazeMeta(code, role, meta) {
+        return roomRef(code).child(`mazesMeta/${role}`).set(meta);
+      },
+
       updatePosition(code, role, pos, turn) {
         return roomRef(code).update({
           [`positions/${role}`]: pos,
@@ -123,6 +128,7 @@
           finishedAt: null,
           turn: 1,
           mazes: {},
+          mazesMeta: {},
           moves: {},
           positions: { A: [0, 0], B: [0, 0] },
         });

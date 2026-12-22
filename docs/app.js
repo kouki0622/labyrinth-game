@@ -317,12 +317,14 @@
     clearCpuState();
 
     const mazes = data.mazes || {};
+    const mazesMeta = data.mazesMeta || {};
     const positions = data.positions || {};
     const moves = data.moves || {};
 
-    // 1 & 2: ルームが setup に戻って mazes が空になったら、ローカルの盤面・判定キーを完全クリア
     if (data.status === "setup" && Object.keys(mazes).length === 0) {
-      const hadMatchState = Boolean(state.oppMaze || state.obsMazeA || state.obsMazeB || state.handledOppMoveKey || state.handledFinishAt);
+      const hadMatchState = Boolean(
+        state.oppMaze || state.obsMazeA || state.obsMazeB || state.handledOppMoveKey || state.handledFinishAt
+      );
       if (hadMatchState) {
         resetLocalMatchState(true);
         const statusEl = $("play-status");
@@ -352,12 +354,19 @@
     if (oppRole && mazes[oppRole]) {
       try {
         const oppCode = mazes[oppRole];
+        const oppMeta = mazesMeta[oppRole] || null;
         const isMazeChanged = oppCode !== state.lastOppMazeCode;
         if (isMazeChanged || !state.oppMaze) {
           const decoded = E.decodeMaze(oppCode);
-          state.oppMaze = decoded;
+          const start = Array.isArray(oppMeta && oppMeta.start) ? oppMeta.start : decoded.start;
+          const goal = Array.isArray(oppMeta && oppMeta.goal) ? oppMeta.goal : decoded.goal;
+          state.oppMaze = {
+            ...decoded,
+            start: [...start],
+            goal: [...goal],
+          };
           state.lastOppMazeCode = oppCode;
-          state.pos = [...decoded.start];
+          state.pos = [...start];
           state.knownWalls = new Set();
           state.revealOppWalls = false;
           state.reachedGoal = false;
@@ -401,11 +410,23 @@
     if (isObserverRole()) {
       try {
         if (mazes.A && mazes.A !== state.lastObsMazeA) {
-          state.obsMazeA = E.decodeMaze(mazes.A);
+          const decodedA = E.decodeMaze(mazes.A);
+          const metaA = mazesMeta.A || null;
+          state.obsMazeA = {
+            ...decodedA,
+            start: Array.isArray(metaA && metaA.start) ? [...metaA.start] : decodedA.start,
+            goal: Array.isArray(metaA && metaA.goal) ? [...metaA.goal] : decodedA.goal,
+          };
           state.lastObsMazeA = mazes.A;
         }
         if (mazes.B && mazes.B !== state.lastObsMazeB) {
-          state.obsMazeB = E.decodeMaze(mazes.B);
+          const decodedB = E.decodeMaze(mazes.B);
+          const metaB = mazesMeta.B || null;
+          state.obsMazeB = {
+            ...decodedB,
+            start: Array.isArray(metaB && metaB.start) ? [...metaB.start] : decodedB.start,
+            goal: Array.isArray(metaB && metaB.goal) ? [...metaB.goal] : decodedB.goal,
+          };
           state.lastObsMazeB = mazes.B;
         }
         if (Array.isArray(positions.A)) state.obsPosA = positions.A;
@@ -583,6 +604,7 @@
       });
 
       const oppRole = state.role === "A" ? "B" : "A";
+      const roomMeta = (state.roomData && state.roomData.mazesMeta && state.roomData.mazesMeta[oppRole]) || null;
       const oppBoardWalls = useCpu
         ? state.cpuMaze
           ? state.cpuMaze.wallSet
@@ -592,7 +614,8 @@
         ? state.cpuMaze
           ? state.cpuPos
           : null
-        : (state.roomData && state.roomData.positions && state.roomData.positions[oppRole]) || state.myMaze.start;
+        : (state.roomData && state.roomData.positions && state.roomData.positions[oppRole]) ||
+          (roomMeta && Array.isArray(roomMeta.start) ? roomMeta.start : state.myMaze.start);
 
       renderBoard($("play-board-opp"), {
         wallSet: oppBoardWalls,
@@ -901,8 +924,14 @@
       const client = getSyncClient();
       if (client && state.gameMode === "pvp" && state.roomCode && (state.role === "A" || state.role === "B")) {
         await client.saveMaze(state.roomCode, state.role, code);
+        if (typeof client.saveMazeMeta === "function") {
+          await client.saveMazeMeta(state.roomCode, state.role, {
+            start: [...state.myMaze.start],
+            goal: [...state.myMaze.goal],
+          });
+        }
         await client.updatePosition(state.roomCode, state.role, [...state.myMaze.start], state.turn || 1);
-        if (errs) errs.textContent = "検証OK！ルームに迷路と初期位置を送信しました。";
+        if (errs) errs.textContent = "検証OK！ルームに迷路とスタート・ゴールを送信しました。";
       } else if (errs) {
         errs.textContent = "検証OK！対戦画面へ進めます。";
       }
