@@ -11,19 +11,7 @@
     <!-- タイトル画面 -->
     <section id="screen-title" class="screen active">
       <h1>Labyrinth 6×6</h1>
-      <p class="lead">モードと役割を選んでください（4人対応：対戦2 / 観戦2）</p>
-
-      <div class="panel">
-        <div class="actions">
-          <input id="room-code-input" type="text" placeholder="ルームコード（例: ABCD）" maxlength="8" />
-          <button id="btn-create-room" class="secondary" type="button">部屋を作る</button>
-          <button id="btn-join-room" class="primary" type="button">参加</button>
-        </div>
-        <div class="actions">
-          <button id="btn-copy-room-url" class="ghost" type="button">招待URLをコピー</button>
-          <span id="room-status" class="hint">未接続</span>
-        </div>
-      </div>
+      <p class="lead">モードを選んでください（CPU戦は1人用 / 対人戦は4人対応：対戦2・観戦2）</p>
 
       <div class="mode-switch" role="tablist" aria-label="ゲームモード">
         <button id="mode-cpu" class="mode-tab active" type="button" data-game-mode="cpu">
@@ -35,22 +23,40 @@
       </div>
 
       <p id="mode-description" class="hint">
-        1人テスト用：A/Bでも自分の迷路を作成してからCPU戦を始められます。
+        1人テスト用：役割分けなしで自分の迷路を作成してからCPU戦を始められます。
       </p>
 
-      <div class="role-grid">
-        <button class="role-btn" type="button" data-role="A">プレイヤー A</button>
-        <button class="role-btn" type="button" data-role="B">プレイヤー B</button>
-        <button class="role-btn" type="button" data-role="C">観戦者 C</button>
-        <button class="role-btn" type="button" data-role="D">観戦者 D</button>
+      <!-- CPU対戦モード用アクション -->
+      <div id="cpu-entry-panel" class="panel">
+        <button id="btn-cpu-setup" class="primary" type="button">CPU対戦の迷路を作る</button>
+      </div>
+
+      <!-- 対人戦モード用パネル（ルーム入室後に役割選択を表示） -->
+      <div id="pvp-entry-panel" class="panel hidden">
+        <div class="actions">
+          <input id="room-code-input" type="text" placeholder="ルームコード（例: ABCD）" maxlength="8" />
+          <button id="btn-create-room" class="secondary" type="button">部屋を作る</button>
+          <button id="btn-join-room" class="primary" type="button">参加</button>
+        </div>
+        <div class="actions">
+          <button id="btn-copy-room-url" class="ghost" type="button">招待URLをコピー</button>
+          <span id="room-status" class="hint">未接続</span>
+        </div>
+
+        <div id="role-select-box" class="role-grid hidden">
+          <button class="role-btn" type="button" data-role="A">プレイヤー A</button>
+          <button class="role-btn" type="button" data-role="B">プレイヤー B</button>
+          <button class="role-btn" type="button" data-role="C">観戦者 C</button>
+          <button class="role-btn" type="button" data-role="D">観戦者 D</button>
+        </div>
       </div>
     </section>
 
-    <!-- 迷路作成画面（A / B 用） -->
+    <!-- 迷路作成画面 -->
     <section id="screen-setup" class="screen">
       <header class="bar">
         <button id="btn-back-title-setup" class="ghost" type="button">タイトルへ</button>
-        <strong id="setup-role-label">プレイヤー A の迷路作成</strong>
+        <strong id="setup-role-label">迷路作成</strong>
       </header>
       <p class="hint">
         スタート・ゴール・壁20個を設定します。未確定でもテスト用に遷移できます。
@@ -99,10 +105,6 @@
           <button id="btn-go-setup" class="ghost" type="button">迷路作成に戻る</button>
           <button id="btn-load-hash-opp" class="secondary" type="button">ハッシュから相手迷路を反映</button>
         </div>
-      </div>
-
-      <div id="observer-controls" class="panel hidden">
-        <button id="btn-obs-cpu-demo" class="secondary" type="button">CPU同士の観戦デモを開始</button>
       </div>
 
       <div id="play-status" class="status-banner">待機中</div>

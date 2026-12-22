@@ -4,7 +4,7 @@
 
   const state = {
     gameMode: "cpu", // "cpu" | "pvp"
-    role: null, // "A" | "B" | "C" | "D"
+    role: null, // pvp用: "A" | "B" | "C" | "D"
     setupMode: "start", // "start" | "goal" | "wall"
     myMaze: {
       start: [0, 0],
@@ -38,10 +38,7 @@
     obsMazeB: null,
     obsPosA: [0, 0],
     obsPosB: [0, 0],
-    obsKnownA: new Set(),
-    obsKnownB: new Set(),
     obsTurn: 0,
-    obsStatus: "idle",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -52,19 +49,57 @@
     return new Set(walls);
   }
 
+  function setHidden(id, hidden) {
+    const el = $(id);
+    if (!el) return;
+    el.classList.toggle("hidden", hidden);
+  }
+
   function showScreen(id) {
     document.querySelectorAll(".screen").forEach((el) => el.classList.remove("active"));
     const target = $(id);
     if (target) target.classList.add("active");
   }
 
-  function updateModeDescription() {
+  function isObserverRole() {
+    return state.gameMode === "pvp" && (state.role === "C" || state.role === "D");
+  }
+
+  function getSetupTitleText() {
+    if (state.gameMode === "cpu") return "CPU対戦の迷路作成";
+    if (state.role) return `プレイヤー ${state.role} の迷路作成`;
+    return "迷路作成";
+  }
+
+  function invalidateMazeValidation(reasonText = "BFS: 未検証") {
+    state.validatedMazeCode = "";
+    const bfs = $("bfs-status");
+    if (bfs) bfs.textContent = reasonText;
+  }
+
+  function updatePlayProceedButton() {
+    const btn = $("btn-to-play");
+    if (!btn) return;
+    const isVerified = Boolean(state.validatedMazeCode);
+    btn.disabled = !isVerified;
+    btn.title = isVerified ? "" : "先に「検証して確定」を実行してください";
+  }
+
+  function updateModeUi() {
     const desc = $("mode-description");
-    if (!desc) return;
-    desc.textContent =
-      state.gameMode === "cpu"
-        ? "1人テスト用：A/Bでも自分の迷路を作成してからCPU戦を始められます。"
-        : "2人対戦用：部屋を作って招待URLを送り、迷路と手番を同期します。";
+    if (desc) {
+      desc.textContent =
+        state.gameMode === "cpu"
+          ? "1人テスト用：役割分けなしで自分の迷路を作成してからCPU戦を始められます。"
+          : "2人対戦用：部屋に入ってから「プレイヤー A / B」または「観戦者 C / D」を選びます。";
+    }
+    setHidden("cpu-entry-panel", state.gameMode !== "cpu");
+    setHidden("pvp-entry-panel", state.gameMode !== "pvp");
+    setHidden("role-select-box", state.gameMode !== "pvp" || !state.roomCode);
+
+    document.querySelectorAll(".role-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.role === state.role);
+    });
   }
 
   function generateRoomCode() {
@@ -94,6 +129,7 @@
       const url = new URL(location.href);
       if (code) url.searchParams.set("room", code);
       if (role) url.searchParams.set("role", role);
+      else url.searchParams.delete("role");
       history.replaceState(null, "", url.toString());
     } catch (_) {
       // 無視
@@ -125,7 +161,8 @@
       const input = $("room-code-input");
       if (input) input.value = code;
       updateRoomUrl(code, state.role);
-      if (statusEl) statusEl.textContent = `接続中: ${code}`;
+      if (statusEl) statusEl.textContent = `接続中: ${code}（役割を選んでください）`;
+      updateModeUi();
 
       state.unsubscribeRoom = client.subscribe(code, (data) => {
         if (!data) return;
@@ -165,7 +202,7 @@
       }
     }
 
-    if (state.role === "C" || state.role === "D") {
+    if (isObserverRole()) {
       try {
         if (mazes.A) state.obsMazeA = E.decodeMaze(mazes.A);
         if (mazes.B) state.obsMazeB = E.decodeMaze(mazes.B);
@@ -244,6 +281,7 @@
     if (wallCount) {
       wallCount.textContent = `壁: ${safeWalls.size} / ${E.REQUIRED_WALLS}`;
     }
+    updatePlayProceedButton();
   }
 
   function onSetupCellClick(ev, r, c) {
@@ -272,18 +310,16 @@
         state.myMaze.wallSet.add(key);
       }
     }
-    state.validatedMazeCode = "";
-    const bfs = $("bfs-status");
+    invalidateMazeValidation("BFS: 未検証（変更あり）");
     const errs = $("setup-errors");
-    if (bfs) bfs.textContent = "BFS: 未検証";
     if (errs) errs.textContent = "";
     renderSetupBoard();
   }
 
   function renderPlayBoards() {
-    const isObserver = state.role === "C" || state.role === "D";
+    const observer = isObserverRole();
 
-    if (!isObserver) {
+    if (!observer) {
       const isGameOver = state.status === "win" || state.status === "lose" || state.status === "draw";
       const shouldReveal = Boolean((state.revealOppWalls || isGameOver) && state.oppMaze);
 
@@ -299,12 +335,13 @@
       }
 
       const mineWalls = shouldReveal ? state.oppMaze.wallSet : state.knownWalls;
+      const mineToken = state.gameMode === "cpu" ? "YOU" : state.role || "P";
 
       renderBoard($("play-board-mine"), {
         wallSet: mineWalls,
         pos: state.oppMaze ? state.pos : null,
         goal: state.oppMaze ? state.oppMaze.goal : null,
-        tokenText: state.role,
+        tokenText: mineToken,
         showGoal: Boolean(state.oppMaze),
       });
 
@@ -327,9 +364,11 @@
         tokenClass: "cpu",
         showGoal: true,
       });
+
       const header = $("play-header");
       if (header) {
-        header.textContent = `[${state.gameMode.toUpperCase()}] 役割 ${state.role} / ターン ${state.turn}`;
+        const modeLabel = state.gameMode === "cpu" ? "CPU" : `PVP / ${state.role || "-"}`;
+        header.textContent = `[${modeLabel}] ターン ${state.turn}`;
       }
     } else {
       const titleMine = $("title-board-mine");
@@ -353,9 +392,10 @@
         tokenClass: "cpu",
         showGoal: Boolean(state.obsMazeB),
       });
+
       const header = $("play-header");
       if (header) {
-        header.textContent = `[${state.gameMode.toUpperCase()}] 観戦 ${state.role} / ターン ${state.obsTurn}`;
+        header.textContent = `[PVP / 観戦 ${state.role}] ターン ${state.obsTurn}`;
       }
     }
   }
@@ -366,23 +406,32 @@
     el.textContent = `${msg}\n` + el.textContent;
   }
 
-  function setHidden(id, hidden) {
-    const el = $(id);
-    if (!el) return;
-    el.classList.toggle("hidden", hidden);
+  function enterSetupScreen() {
+    const label = $("setup-role-label");
+    if (label) label.textContent = getSetupTitleText();
+    renderSetupBoard();
+    showScreen("screen-setup");
   }
 
   function enterPlayScreen() {
-    const isObserver = state.role === "C" || state.role === "D";
-    setHidden("cpu-controls", isObserver || state.gameMode !== "cpu");
-    setHidden("pvp-controls", isObserver || state.gameMode !== "pvp");
-    setHidden("observer-controls", !isObserver);
-    setHidden("dpad-box", isObserver);
+    const observer = isObserverRole();
+    if (!observer && !state.validatedMazeCode) {
+      const errs = $("setup-errors");
+      if (errs) {
+        errs.textContent = "対戦画面へ進む前に「検証して確定」を実行し、BFS: OK にしてください。";
+      }
+      updatePlayProceedButton();
+      return;
+    }
+
+    setHidden("cpu-controls", observer || state.gameMode !== "cpu");
+    setHidden("pvp-controls", observer || state.gameMode !== "pvp");
+    setHidden("dpad-box", observer);
 
     const statusEl = $("play-status");
     if (statusEl) {
-      if (isObserver) {
-        statusEl.textContent = "「CPU同士の観戦デモを開始」を押してください。";
+      if (observer) {
+        statusEl.textContent = "観戦モード：ルーム内のA/Bの進行を待機中です。";
       } else if (state.gameMode === "cpu") {
         statusEl.textContent = "「CPUとテスト対戦を開始」を押してください。";
       } else if (!state.oppMaze) {
@@ -408,7 +457,7 @@
     } else if (state.reachedGoal) {
       state.status = "win";
       state.revealOppWalls = true;
-      if (statusEl) statusEl.textContent = `プレイヤー ${state.role} の勝利！相手の全壁を公開しました。`;
+      if (statusEl) statusEl.textContent = "あなたの勝利！相手の全壁を公開しました。";
     } else if (state.cpuReachedGoal) {
       state.status = "lose";
       state.revealOppWalls = true;
@@ -427,6 +476,11 @@
     const el = $(id);
     if (el) el.addEventListener("click", handler);
   }
+
+  onClick("btn-cpu-setup", () => {
+    state.role = null;
+    enterSetupScreen();
+  });
 
   onClick("btn-create-room", () => {
     const input = $("room-code-input");
@@ -449,6 +503,7 @@
     }
     const url = new URL(location.href);
     url.searchParams.set("room", code);
+    url.searchParams.delete("role");
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(url.toString());
@@ -466,22 +521,23 @@
       document.querySelectorAll(".mode-tab").forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
       state.gameMode = tab.dataset.gameMode;
-      updateModeDescription();
+      if (state.gameMode === "cpu") {
+        state.role = null;
+      }
+      updateModeUi();
     });
   });
 
   document.querySelectorAll(".role-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (state.gameMode !== "pvp" || !state.roomCode) return;
       state.role = btn.dataset.role;
-      if (state.roomCode) updateRoomUrl(state.roomCode, state.role);
-      const isObserver = state.role === "C" || state.role === "D";
-      if (!isObserver) {
-        const label = $("setup-role-label");
-        if (label) label.textContent = `プレイヤー ${state.role} の迷路作成`;
-        renderSetupBoard();
-        showScreen("screen-setup");
-      } else {
+      updateRoomUrl(state.roomCode, state.role);
+      updateModeUi();
+      if (isObserverRole()) {
         enterPlayScreen();
+      } else {
+        enterSetupScreen();
       }
     });
   });
@@ -502,20 +558,16 @@
       state.myMaze.start,
       state.myMaze.goal
     );
-    state.validatedMazeCode = "";
-    const bfs = $("bfs-status");
+    invalidateMazeValidation("BFS: 未検証（ランダム配置）");
     const errs = $("setup-errors");
-    if (bfs) bfs.textContent = "BFS: 未検証";
     if (errs) errs.textContent = "";
     renderSetupBoard();
   });
 
   onClick("btn-clear-walls", () => {
     state.myMaze.wallSet.clear();
-    state.validatedMazeCode = "";
-    const bfs = $("bfs-status");
+    invalidateMazeValidation("BFS: 未検証（壁クリア）");
     const errs = $("setup-errors");
-    if (bfs) bfs.textContent = "BFS: 未検証";
     if (errs) errs.textContent = "";
     renderSetupBoard();
   });
@@ -529,42 +581,33 @@
       const res = E.validateMaze(state.myMaze.start, state.myMaze.goal, walls);
       if (errs) errs.textContent = res.errors.join("\n");
       if (!res.ok) {
-        if (bfs) bfs.textContent = "BFS: NG";
+        invalidateMazeValidation("BFS: NG");
+        updatePlayProceedButton();
         return;
       }
       if (bfs) bfs.textContent = "BFS: OK";
       const code = E.encodeMaze(state.myMaze);
       state.validatedMazeCode = code;
+      updatePlayProceedButton();
       history.replaceState(null, "", `#maze=${code}`);
 
       const client = getSyncClient();
-      if (client && state.roomCode && (state.role === "A" || state.role === "B")) {
+      if (client && state.gameMode === "pvp" && state.roomCode && (state.role === "A" || state.role === "B")) {
         await client.saveMaze(state.roomCode, state.role, code);
         if (errs) errs.textContent = `検証OK！部屋 ${state.roomCode} に迷路を送信しました。`;
       } else if (errs) {
         errs.textContent = "検証OK！対戦画面へ進めます。";
       }
     } catch (err) {
-      if (bfs) bfs.textContent = "BFS: ERR";
+      invalidateMazeValidation("BFS: ERR");
+      updatePlayProceedButton();
       if (errs) errs.textContent = err.message;
     }
   });
 
   onClick("btn-to-play", () => enterPlayScreen());
-
-  onClick("btn-go-setup", () => {
-    const label = $("setup-role-label");
-    if (label) label.textContent = `プレイヤー ${state.role} の迷路作成`;
-    renderSetupBoard();
-    showScreen("screen-setup");
-  });
-
-  onClick("btn-go-setup-cpu", () => {
-    const label = $("setup-role-label");
-    if (label) label.textContent = `プレイヤー ${state.role} の迷路作成`;
-    renderSetupBoard();
-    showScreen("screen-setup");
-  });
+  onClick("btn-go-setup", () => enterSetupScreen());
+  onClick("btn-go-setup-cpu", () => enterSetupScreen());
 
   onClick("btn-load-hash-opp", () => {
     if (!E) return;
@@ -596,7 +639,16 @@
     if (!E) return;
     const statusEl = $("play-status");
     try {
+      if (!state.validatedMazeCode) {
+        if (statusEl) {
+          statusEl.textContent = "未検証の迷路では開始できません。「迷路作成に戻る」から検証して確定してください。";
+        }
+        return;
+      }
+
+      const playerMaze = E.decodeMaze(state.validatedMazeCode);
       const cpuMaze = E.generateRandomMaze();
+
       state.cpuMode = true;
       state.oppMaze = cpuMaze;
       state.pos = [...cpuMaze.start];
@@ -604,22 +656,6 @@
       state.revealOppWalls = false;
       state.reachedGoal = false;
 
-      let playerMaze = null;
-      if (state.validatedMazeCode) {
-        try {
-          playerMaze = E.decodeMaze(state.validatedMazeCode);
-        } catch (_) {
-          playerMaze = null;
-        }
-      }
-      if (!playerMaze) {
-        playerMaze = E.generateRandomMaze(
-          E.GRID_SIZE,
-          E.REQUIRED_WALLS,
-          state.myMaze.start,
-          state.myMaze.goal
-        );
-      }
       state.cpuMaze = playerMaze;
       state.cpuPos = [...playerMaze.start];
       state.cpuKnownWalls = new Set();
@@ -631,58 +667,12 @@
       const logEl = $("play-log");
       if (logEl) logEl.textContent = "";
       if (statusEl) statusEl.textContent = "ターン1開始：壁にぶつかるまで自由に移動できます。";
-      appendLog("CPU戦スタート（右の盤面は自分が作った迷路・全壁表示）");
+      appendLog("CPU戦スタート（右の盤面は検証済みの自分が作った迷路・全壁表示）");
       renderPlayBoards();
     } catch (err) {
       if (statusEl) statusEl.textContent = `開始エラー: ${err.message}`;
       appendLog(`ERROR: ${err.message}`);
     }
-  });
-
-  onClick("btn-obs-cpu-demo", () => {
-    if (!E) return;
-    state.obsMazeA = E.generateRandomMaze();
-    state.obsMazeB = E.generateRandomMaze();
-    state.obsPosA = [...state.obsMazeA.start];
-    state.obsPosB = [...state.obsMazeB.start];
-    state.obsKnownA = new Set();
-    state.obsKnownB = new Set();
-    state.obsTurn = 0;
-    state.obsStatus = "ongoing";
-    const logEl = $("play-log");
-    if (logEl) logEl.textContent = "";
-
-    const timer = setInterval(() => {
-      if (state.obsStatus !== "ongoing" || state.role === "A" || state.role === "B") {
-        clearInterval(timer);
-        return;
-      }
-      state.obsTurn += 1;
-      const resA = E.runCpuTurn(state.obsPosA, state.obsMazeA, state.obsKnownA);
-      const resB = E.runCpuTurn(state.obsPosB, state.obsMazeB, state.obsKnownB);
-      state.obsPosA = resA.endPos;
-      state.obsPosB = resB.endPos;
-
-      const statusEl = $("play-status");
-      if (resA.reachedGoal && resB.reachedGoal) {
-        state.obsStatus = "draw";
-        if (statusEl) statusEl.textContent = "観戦デモ：引き分け！";
-        clearInterval(timer);
-      } else if (resA.reachedGoal) {
-        state.obsStatus = "win_a";
-        if (statusEl) statusEl.textContent = "観戦デモ：Aの勝利！";
-        clearInterval(timer);
-      } else if (resB.reachedGoal) {
-        state.obsStatus = "win_b";
-        if (statusEl) statusEl.textContent = "観戦デモ：Bの勝利！";
-        clearInterval(timer);
-      } else if (statusEl) {
-        statusEl.textContent = `観戦デモ中：A(${state.obsPosA}) / B(${state.obsPosB})`;
-      }
-
-      appendLog(`T${state.obsTurn}: A->(${state.obsPosA}) / B->(${state.obsPosB})`);
-      renderPlayBoards();
-    }, 650);
   });
 
   document.querySelectorAll(".dir-btn").forEach((btn) => {
@@ -738,20 +728,21 @@
   onClick("btn-back-title-setup", () => showScreen("screen-title"));
   onClick("btn-back-title-play", () => showScreen("screen-title"));
 
-  updateModeDescription();
-
   const params = new URLSearchParams(location.search);
   const initRoom = params.get("room");
   const initRole = params.get("role");
   if (initRole && ["A", "B", "C", "D"].includes(initRole)) {
     state.role = initRole;
   }
+  updatePlayProceedButton();
   if (initRoom) {
     state.gameMode = "pvp";
     document.querySelectorAll(".mode-tab").forEach((t) => {
       t.classList.toggle("active", t.dataset.gameMode === "pvp");
     });
-    updateModeDescription();
+    updateModeUi();
     connectRoom(initRoom, { createIfMissing: false });
+  } else {
+    updateModeUi();
   }
 })();
