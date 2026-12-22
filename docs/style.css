@@ -431,3 +431,22 @@ button:disabled {
     font-size: 0.95rem;
   }
 }
+.board-card.turn-mine {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
+}
+
+.board-card.turn-opp {
+  border-color: #f97316;
+  box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.35);
+}
+
+.board-title.turn-mine {
+  color: #93c5fd;
+  font-weight: 700;
+}
+
+.board-title.turn-opp {
+  color: #fdba74;
+  font-weight: 700;
+}
