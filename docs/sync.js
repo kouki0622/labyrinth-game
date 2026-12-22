@@ -21,30 +21,115 @@
     const db = firebase.database();
     const roomRef = (code) => db.ref(`rooms/${code.trim().toUpperCase()}`);
 
+    function buildInitialRoomPayload(resetAt = Date.now()) {
+      return {
+        createdAt: Date.now(),
+        resetAt,
+        turn: 1,
+        status: "setup",
+        winner: null,
+        mazes: {},
+        moves: {},
+        positions: { A: [0, 0], B: [0, 0] },
+        seats: { A: null, B: null, observers: {} },
+      };
+    }
+
     return {
       async ensureRoom(code) {
         const ref = roomRef(code);
         const snap = await ref.get();
         if (!snap.exists()) {
-          await ref.set({
-            createdAt: Date.now(),
-            turn: 1,
-            status: "setup",
-            mazes: {},
-            moves: {},
-            positions: { A: [0, 0], B: [0, 0] },
-          });
+          await ref.set(buildInitialRoomPayload());
         }
       },
+
+      async dissolveRoom(code) {
+        const ref = roomRef(code);
+        const resetAt = Date.now();
+        await ref.remove();
+        await ref.set(buildInitialRoomPayload(resetAt));
+        return resetAt;
+      },
+
+      async claimSeat(code, role, clientId) {
+        if (role === "OBS") {
+          await roomRef(code).child(`seats/observers/${clientId}`).set({
+            joinedAt: Date.now(),
+          });
+          return { ok: true, role: "OBS" };
+        }
+
+        const seatRef = roomRef(code).child(`seats/${role}`);
+        const result = await seatRef.transaction((current) => {
+          if (!current || current.clientId === clientId) {
+            return { clientId, updatedAt: Date.now() };
+          }
+          // 既に別ユーザーが占有中
+          return;
+        });
+
+        if (!result.committed) {
+          return { ok: false, reason: "occupied" };
+        }
+        return { ok: true, role };
+      },
+
+      async releaseSeat(code, role, clientId) {
+        if (!role || !clientId) return;
+        if (role === "OBS") {
+          await roomRef(code).child(`seats/observers/${clientId}`).remove();
+          return;
+        }
+        const seatRef = roomRef(code).child(`seats/${role}`);
+        await seatRef.transaction((current) => {
+          if (current && current.clientId === clientId) {
+            return null;
+          }
+          return current;
+        });
+      },
+
       saveMaze(code, role, encodedMaze) {
         return roomRef(code).child(`mazes/${role}`).set(encodedMaze);
       },
+
+      updatePosition(code, role, pos, turn) {
+        return roomRef(code).update({
+          [`positions/${role}`]: pos,
+          turn,
+        });
+      },
+
       submitMove(code, turn, role, movePayload) {
         return roomRef(code).child(`moves/${turn}/${role}`).set(movePayload);
       },
+
+      finishMatch(code, winnerRole, positions, turn) {
+        return roomRef(code).update({
+          status: "finished",
+          winner: winnerRole,
+          positions,
+          turn,
+          finishedAt: Date.now(),
+        });
+      },
+
+      resetRoomForRematch(code) {
+        return roomRef(code).update({
+          status: "setup",
+          winner: null,
+          turn: 1,
+          mazes: {},
+          moves: {},
+          positions: { A: [0, 0], B: [0, 0] },
+        });
+      },
+
       commitTurnResult(code, nextTurn, positions, status) {
         return roomRef(code).update({ turn: nextTurn, positions, status });
       },
+
       subscribe(code, onData) {
         const ref = roomRef(code);
         const handler = (snap) => onData(snap.val());

@@ -3,6 +3,18 @@
   const S = window.LabyrinthSync;
   const DEFAULT_ROOM_CODE = "MAIN";
 
+  function getClientId() {
+    const key = "labyrinth_client_id";
+    let id = sessionStorage.getItem(key);
+    if (!id) {
+      id = `c_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
+      sessionStorage.setItem(key, id);
+    }
+    return id;
+  }
+
+  const clientId = getClientId();
+
   const state = {
     gameMode: "cpu", // "cpu" | "pvp"
     role: null, // pvp用: "A" | "B" | "OBS"
@@ -19,6 +31,9 @@
     syncClient: null,
     unsubscribeRoom: null,
     roomData: null,
+    lastResetAt: null,
+    finishRedirectTimer: null,
+    handledFinishAt: null,
 
     oppMaze: null,
     pos: [0, 0],
@@ -86,13 +101,25 @@
     btn.title = isVerified ? "" : "先に「検証して確定」を実行してください";
   }
 
+  function updateSeatButtons(seats) {
+    const safeSeats = seats || {};
+    ["A", "B"].forEach((role) => {
+      const btn = document.querySelector(`.role-btn[data-role="${role}"]`);
+      if (!btn) return;
+      const occupant = safeSeats[role];
+      const takenByOther = Boolean(occupant && occupant.clientId && occupant.clientId !== clientId);
+      btn.disabled = takenByOther;
+      btn.textContent = takenByOther ? `プレイヤー ${role}（入室中）` : `プレイヤー ${role}`;
+    });
+  }
+
   function updateModeUi() {
     const desc = $("mode-description");
     if (desc) {
       desc.textContent =
         state.gameMode === "cpu"
           ? "1人テスト用：役割分けなしで自分の迷路を作成してからCPU戦を始められます。"
-          : "身内対戦用：固定ルームに接続してから「プレイヤー A / B」または「観戦者」を選びます。";
+          : "対人戦用：ルームに接続してから「プレイヤー A / B」または「観戦者」を選びます。";
     }
     setHidden("cpu-entry-panel", state.gameMode !== "cpu");
     setHidden("pvp-entry-panel", state.gameMode !== "pvp");
@@ -101,6 +128,7 @@
     document.querySelectorAll(".role-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.role === state.role);
     });
+    updateSeatButtons(state.roomData && state.roomData.seats);
   }
 
   function getSyncClient() {
@@ -114,6 +142,56 @@
       if (statusEl) statusEl.textContent = `Firebase初期化エラー: ${err.message}`;
       return null;
     }
+  }
+
+  function resetLocalMatchState() {
+    if (state.finishRedirectTimer) {
+      clearTimeout(state.finishRedirectTimer);
+      state.finishRedirectTimer = null;
+    }
+    state.role = null;
+    state.oppMaze = null;
+    state.knownWalls = new Set();
+    state.revealOppWalls = false;
+    state.turnActive = false;
+    state.reachedGoal = false;
+    state.turn = 0;
+    state.status = "idle";
+    state.validatedMazeCode = "";
+    state.obsMazeA = null;
+    state.obsMazeB = null;
+    state.obsTurn = 0;
+    invalidateMazeValidation("BFS: 未検証");
+    updatePlayProceedButton();
+  }
+
+  async function releaseCurrentSeat() {
+    const client = getSyncClient();
+    if (client && state.roomCode && state.role) {
+      try {
+        await client.releaseSeat(state.roomCode, state.role, clientId);
+      } catch (_) {
+        // 無視
+      }
+    }
+    state.role = null;
+  }
+
+  async function returnToRoomRoleSelect(message) {
+    state.gameMode = "pvp";
+    document.querySelectorAll(".mode-tab").forEach((t) => {
+      t.classList.toggle("active", t.dataset.gameMode === "pvp");
+    });
+
+    await releaseCurrentSeat();
+    resetLocalMatchState();
+
+    const statusEl = $("room-status");
+    if (statusEl) {
+      statusEl.textContent = message || "試合が終了しました。役割を選び直してください。";
+    }
+    updateModeUi();
+    showScreen("screen-title");
   }
 
   async function connectDefaultRoom() {
@@ -137,7 +215,24 @@
 
       state.unsubscribeRoom = client.subscribe(code, (data) => {
         if (!data) return;
+
+        // 他端末から部屋が解散・初期化された場合の同期
+        if (data.resetAt && state.lastResetAt && data.resetAt !== state.lastResetAt) {
+          state.lastResetAt = data.resetAt;
+          state.roomData = data;
+          resetLocalMatchState();
+          const status = $("room-status");
+          if (status) status.textContent = "部屋が解散・初期化されました。役割を選び直してください。";
+          updateModeUi();
+          showScreen("screen-title");
+          return;
+        }
+        if (data.resetAt) {
+          state.lastResetAt = data.resetAt;
+        }
+
         state.roomData = data;
+        updateSeatButtons(data.seats);
         applyRoomSnapshot(data);
       });
     } catch (err) {
@@ -145,9 +240,58 @@
     }
   }
 
+  async function dissolveCurrentRoom() {
+    const statusEl = $("room-status");
+    const ok = window.confirm(
+      "本当に部屋を解散しますか？\n現在の席（A/B/観戦者）・迷路・進行状況がすべて初期化されます。"
+    );
+    if (!ok) return;
+
+    const client = getSyncClient();
+    if (!client) {
+      resetLocalMatchState();
+      state.roomCode = "";
+      if (statusEl) statusEl.textContent = "未接続";
+      updateModeUi();
+      showScreen("screen-title");
+      return;
+    }
+
+    try {
+      const resetAt = await client.dissolveRoom(state.roomCode || DEFAULT_ROOM_CODE);
+      state.lastResetAt = resetAt;
+      state.roomCode = DEFAULT_ROOM_CODE;
+      resetLocalMatchState();
+      if (statusEl) statusEl.textContent = "部屋を解散しました。役割を選び直してください。";
+      updateModeUi();
+      showScreen("screen-title");
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `解散エラー: ${err.message}`;
+    }
+  }
+
   function applyRoomSnapshot(data) {
-    if (state.gameMode !== "pvp" || !state.role || !E) return;
+    if (state.gameMode !== "pvp" || !E) return;
+
+    // どちらかがゴールしたら全員をルーム（役割選択画面）へ戻す
+    if (data.status === "finished" && data.finishedAt && data.finishedAt !== state.handledFinishAt) {
+      state.handledFinishAt = data.finishedAt;
+      const winnerText = data.winner ? `プレイヤー ${data.winner} のゴールで終了！` : "試合が終了しました。";
+      const playStatus = $("play-status");
+      if (playStatus) playStatus.textContent = `${winnerText} ルームに戻ります...`;
+
+      if (!state.finishRedirectTimer) {
+        state.finishRedirectTimer = setTimeout(() => {
+          returnToRoomRoleSelect(`${winnerText} もう一度役割を選んでください。`);
+        }, 1500);
+      }
+      return;
+    }
+
+    if (!state.role) return;
+
     const mazes = data.mazes || {};
+    const positions = data.positions || {};
     const oppRole = state.role === "A" ? "B" : state.role === "B" ? "A" : null;
 
     if (oppRole && mazes[oppRole]) {
@@ -156,7 +300,8 @@
         const isNewOpp = !state.oppMaze;
         state.oppMaze = decoded;
         if (isNewOpp) {
-          state.pos = [...decoded.start];
+          const initOppPos = Array.isArray(positions[oppRole]) ? positions[oppRole] : decoded.start;
+          state.pos = [...initOppPos];
           state.knownWalls = new Set();
           state.revealOppWalls = false;
           state.reachedGoal = false;
@@ -173,12 +318,16 @@
       }
     }
 
+    if (data.turn) {
+      state.turn = data.turn;
+    }
+
     if (isObserverRole()) {
       try {
         if (mazes.A) state.obsMazeA = E.decodeMaze(mazes.A);
         if (mazes.B) state.obsMazeB = E.decodeMaze(mazes.B);
-        if (data.positions && data.positions.A) state.obsPosA = data.positions.A;
-        if (data.positions && data.positions.B) state.obsPosB = data.positions.B;
+        if (Array.isArray(positions.A)) state.obsPosA = positions.A;
+        if (Array.isArray(positions.B)) state.obsPosB = positions.B;
         if (data.turn) state.obsTurn = data.turn;
       } catch (_) {
         // 無視
@@ -316,6 +465,7 @@
         showGoal: Boolean(state.oppMaze),
       });
 
+      const oppRole = state.role === "A" ? "B" : "A";
       const oppBoardWalls = state.cpuMode
         ? state.cpuMaze
           ? state.cpuMaze.wallSet
@@ -325,13 +475,13 @@
         ? state.cpuMaze
           ? state.cpuPos
           : null
-        : (state.roomData && state.roomData.positions && state.roomData.positions[state.role === "A" ? "B" : "A"]) || null;
+        : (state.roomData && state.roomData.positions && state.roomData.positions[oppRole]) || null;
 
       renderBoard($("play-board-opp"), {
         wallSet: oppBoardWalls,
         pos: oppBoardPos,
         goal: state.myMaze.goal,
-        tokenText: state.cpuMode ? "CPU" : state.role === "A" ? "B" : "A",
+        tokenText: state.cpuMode ? "CPU" : oppRole,
         tokenClass: "cpu",
         showGoal: true,
       });
@@ -457,11 +607,19 @@
     connectDefaultRoom();
   });
 
+  onClick("btn-dissolve-room", () => {
+    dissolveCurrentRoom();
+  });
+
   document.querySelectorAll(".mode-tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
+    tab.addEventListener("click", async () => {
       document.querySelectorAll(".mode-tab").forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
-      state.gameMode = tab.dataset.gameMode;
+      const nextMode = tab.dataset.gameMode;
+      if (state.gameMode === "pvp" && nextMode !== "pvp") {
+        await releaseCurrentSeat();
+      }
+      state.gameMode = nextMode;
       if (state.gameMode === "cpu") {
         state.role = null;
       }
@@ -470,9 +628,33 @@
   });
 
   document.querySelectorAll(".role-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       if (state.gameMode !== "pvp" || !state.roomCode) return;
-      state.role = btn.dataset.role;
+      const requestedRole = btn.dataset.role;
+      const client = getSyncClient();
+      const statusEl = $("room-status");
+
+      if (client) {
+        try {
+          const claim = await client.claimSeat(state.roomCode, requestedRole, clientId);
+          if (!claim.ok) {
+            if (statusEl) {
+              statusEl.textContent = `プレイヤー ${requestedRole} は既に別の人が入っています。`;
+            }
+            updateSeatButtons(state.roomData && state.roomData.seats);
+            return;
+          }
+        } catch (err) {
+          if (statusEl) statusEl.textContent = `席確保エラー: ${err.message}`;
+          return;
+        }
+      }
+
+      state.role = requestedRole;
+      if (statusEl) {
+        statusEl.textContent =
+          requestedRole === "OBS" ? "観戦者として入室しました" : `プレイヤー ${requestedRole} として入室しました`;
+      }
       updateModeUi();
       if (isObserverRole()) {
         enterPlayScreen();
@@ -534,7 +716,7 @@
       const client = getSyncClient();
       if (client && state.gameMode === "pvp" && state.roomCode && (state.role === "A" || state.role === "B")) {
         await client.saveMaze(state.roomCode, state.role, code);
-        if (errs) errs.textContent = "検証OK！身内ルームに迷路を送信しました。";
+        if (errs) errs.textContent = "検証OK！ルームに迷路を送信しました。";
       } else if (errs) {
         errs.textContent = "検証OK！対戦画面へ進めます。";
       }
@@ -648,6 +830,17 @@
       state.pos = res.nextPos;
       appendLog(`T${state.turn} ${dir} -> (${state.pos[0]}, ${state.pos[1]})`);
 
+      if (!state.cpuMode) {
+        const client = getSyncClient();
+        if (client && state.roomCode && (state.role === "A" || state.role === "B")) {
+          try {
+            await client.updatePosition(state.roomCode, state.role, state.pos, state.turn);
+          } catch (_) {
+            // 無視
+          }
+        }
+      }
+
       if (res.reachedGoal) {
         state.reachedGoal = true;
         if (state.cpuMode) {
@@ -656,8 +849,17 @@
           state.status = "win";
           state.revealOppWalls = true;
           const statusEl = $("play-status");
-          if (statusEl) statusEl.textContent = `プレイヤー ${state.role} の勝利！相手の全壁を公開しました。`;
+          if (statusEl) statusEl.textContent = `プレイヤー ${state.role} の勝利！ルームに戻ります...`;
           renderPlayBoards();
+
+          const client = getSyncClient();
+          if (client && state.roomCode && (state.role === "A" || state.role === "B")) {
+            try {
+              await client.finishMatch(state.roomCode, state.role, state.pos, state.turn);
+            } catch (_) {
+              // 無視
+            }
+          }
         }
       } else {
         renderPlayBoards();
@@ -665,8 +867,27 @@
     });
   });
 
-  onClick("btn-back-title-setup", () => showScreen("screen-title"));
-  onClick("btn-back-title-play", () => showScreen("screen-title"));
+  onClick("btn-back-title-setup", async () => {
+    if (state.gameMode === "pvp") {
+      await releaseCurrentSeat();
+      updateModeUi();
+    }
+    showScreen("screen-title");
+  });
+
+  onClick("btn-back-title-play", async () => {
+    if (state.gameMode === "pvp") {
+      await releaseCurrentSeat();
+      updateModeUi();
+    }
+    showScreen("screen-title");
+  });
+
+  window.addEventListener("pagehide", () => {
+    if (state.gameMode === "pvp") {
+      releaseCurrentSeat();
+    }
+  });
 
   updatePlayProceedButton();
   updateModeUi();
