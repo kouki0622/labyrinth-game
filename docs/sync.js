@@ -28,6 +28,7 @@
         turn: 1,
         status: "setup",
         winner: null,
+        finishedAt: null,
         mazes: {},
         moves: {},
         positions: { A: [0, 0], B: [0, 0] },
@@ -119,6 +120,7 @@
         return roomRef(code).update({
           status: "setup",
           winner: null,
+          finishedAt: null,
           turn: 1,
           mazes: {},
           moves: {},

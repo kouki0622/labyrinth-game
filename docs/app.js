@@ -155,8 +155,17 @@
     state.cpuAnimating = false;
   }
 
-  function resetLocalMatchState() {
+  function clearCpuState() {
     clearCpuAnimTimer();
+    state.cpuMode = false;
+    state.cpuMaze = null;
+    state.cpuPos = [0, 0];
+    state.cpuKnownWalls = new Set();
+    state.cpuReachedGoal = false;
+  }
+
+  function resetLocalMatchState() {
+    clearCpuState();
     if (state.finishRedirectTimer) {
       clearTimeout(state.finishRedirectTimer);
       state.finishRedirectTimer = null;
@@ -190,11 +199,21 @@
     state.role = null;
   }
 
-  async function returnToRoomRoleSelect(message) {
+  async function returnToRoomRoleSelect(message, winnerRole = null) {
     state.gameMode = "pvp";
     document.querySelectorAll(".mode-tab").forEach((t) => {
       t.classList.toggle("active", t.dataset.gameMode === "pvp");
     });
+
+    // 案B：試合終了後の後始末として、勝者側がルームデータを次回戦向けに初期化
+    const client = getSyncClient();
+    if (client && state.roomCode && winnerRole && state.role === winnerRole) {
+      try {
+        await client.resetRoomForRematch(state.roomCode);
+      } catch (_) {
+        // 無視
+      }
+    }
 
     await releaseCurrentSeat();
     resetLocalMatchState();
@@ -284,16 +303,18 @@
 
   function applyRoomSnapshot(data) {
     if (state.gameMode !== "pvp" || !E) return;
+    clearCpuState();
 
     if (data.status === "finished" && data.finishedAt && data.finishedAt !== state.handledFinishAt) {
       state.handledFinishAt = data.finishedAt;
-      const winnerText = data.winner ? `プレイヤー ${data.winner} のゴールで終了！` : "試合が終了しました。";
+      const winnerRole = data.winner || null;
+      const winnerText = winnerRole ? `プレイヤー ${winnerRole} のゴールで終了！` : "試合が終了しました。";
       const playStatus = $("play-status");
       if (playStatus) playStatus.textContent = `${winnerText} ルームに戻ります...`;
 
       if (!state.finishRedirectTimer) {
         state.finishRedirectTimer = setTimeout(() => {
-          returnToRoomRoleSelect(`${winnerText} もう一度役割を選んでください。`);
+          returnToRoomRoleSelect(`${winnerText} もう一度役割を選んでください。`, winnerRole);
         }, 1500);
       }
       return;
@@ -333,7 +354,6 @@
       }
     }
 
-    // 相手の衝突/ターン終了を検知して手番を切り替え（2連続衝突でも確実に反映）
     if (oppRole && state.status === "ongoing") {
       const currentTurn = Number(data.turn || state.turn || 1);
       const turnMoves = moves[currentTurn] || moves[String(currentTurn)] || {};
@@ -428,7 +448,8 @@
       return;
     }
 
-    const isMyTurn = state.cpuMode ? !state.cpuAnimating && state.turnActive : Boolean(state.turnActive);
+    const useCpu = state.gameMode === "cpu" && state.cpuMode;
+    const isMyTurn = useCpu ? !state.cpuAnimating && state.turnActive : Boolean(state.turnActive);
     if (isMyTurn) {
       if (mineCard) mineCard.classList.add("turn-mine");
       if (badgeMine) badgeMine.textContent = "あなたの番";
@@ -436,7 +457,7 @@
     } else {
       if (oppCard) oppCard.classList.add("turn-opp");
       if (badgeMine) badgeMine.textContent = "待機";
-      if (badgeOpp) badgeOpp.textContent = state.cpuMode ? "CPUの番" : "相手の番";
+      if (badgeOpp) badgeOpp.textContent = useCpu ? "CPUの番" : "相手の番";
     }
   }
 
@@ -505,6 +526,7 @@
 
   function renderPlayBoards() {
     const observer = isObserverRole();
+    const useCpu = state.gameMode === "cpu" && state.cpuMode;
 
     if (!observer) {
       const isGameOver = state.status === "win" || state.status === "lose" || state.status === "draw";
@@ -513,12 +535,10 @@
       const titleMine = $("title-board-mine");
       const titleOpp = $("title-board-opp");
       if (titleMine) {
-        titleMine.textContent = shouldReveal
-          ? "自分が攻略中（全壁公開）"
-          : "自分が攻略中";
+        titleMine.textContent = shouldReveal ? "自分が攻略中（全壁公開）" : "自分が攻略中";
       }
       if (titleOpp) {
-        titleOpp.textContent = state.cpuMode ? "CPUが攻略中" : "相手が攻略中";
+        titleOpp.textContent = useCpu ? "CPUが攻略中" : "相手が攻略中";
       }
 
       const mineWalls = shouldReveal ? state.oppMaze.wallSet : state.knownWalls;
@@ -533,12 +553,12 @@
       });
 
       const oppRole = state.role === "A" ? "B" : "A";
-      const oppBoardWalls = state.cpuMode
+      const oppBoardWalls = useCpu
         ? state.cpuMaze
           ? state.cpuMaze.wallSet
           : new Set()
         : state.myMaze.wallSet;
-      const oppBoardPos = state.cpuMode
+      const oppBoardPos = useCpu
         ? state.cpuMaze
           ? state.cpuPos
           : null
@@ -548,7 +568,7 @@
         wallSet: oppBoardWalls,
         pos: oppBoardPos,
         goal: state.myMaze.goal,
-        tokenText: state.cpuMode ? "CPU" : oppRole,
+        tokenText: useCpu ? "CPU" : oppRole,
         tokenClass: "cpu",
         showGoal: true,
       });
@@ -646,7 +666,7 @@
   }
 
   function runCpuTurnStepByStep() {
-    if (!state.cpuMode || !state.cpuMaze || !E) return;
+    if (state.gameMode !== "cpu" || !state.cpuMode || !state.cpuMaze || !E) return;
 
     clearCpuAnimTimer();
     state.cpuAnimating = true;
@@ -661,7 +681,7 @@
     const maxStepsPerTurn = 6;
 
     const tick = () => {
-      if (state.status !== "ongoing") {
+      if (state.gameMode !== "cpu" || state.status !== "ongoing") {
         clearCpuAnimTimer();
         renderPlayBoards();
         return;
@@ -746,6 +766,9 @@
       if (state.gameMode === "pvp" && nextMode !== "pvp") {
         await releaseCurrentSeat();
       }
+      if (nextMode === "pvp") {
+        clearCpuState();
+      }
       state.gameMode = nextMode;
       if (state.gameMode === "cpu") {
         state.role = null;
@@ -757,6 +780,7 @@
   document.querySelectorAll(".role-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (state.gameMode !== "pvp" || !state.roomCode) return;
+      clearCpuState();
       const requestedRole = btn.dataset.role;
       const client = getSyncClient();
       const statusEl = $("room-status");
@@ -770,6 +794,11 @@
             }
             updateSeatButtons(state.roomData && state.roomData.seats);
             return;
+          }
+
+          // 案A：前回の試合結果（finished）が残ったまま A が入室した場合は自動リセット
+          if (requestedRole === "A" && state.roomData && state.roomData.status === "finished") {
+            await client.resetRoomForRematch(state.roomCode);
           }
         } catch (err) {
           if (statusEl) statusEl.textContent = `席確保エラー: ${err.message}`;
@@ -860,6 +889,7 @@
 
   onClick("btn-load-hash-opp", () => {
     if (!E) return;
+    clearCpuState();
     const statusEl = $("play-status");
     try {
       const match = location.hash.match(/maze=([A-Za-z0-9_-]+)/);
@@ -886,7 +916,7 @@
   });
 
   onClick("btn-start-cpu", () => {
-    if (!E) return;
+    if (!E || state.gameMode !== "cpu") return;
     clearCpuAnimTimer();
     const statusEl = $("play-status");
     try {
@@ -933,7 +963,7 @@
       if (res.hitWall || res.hitBoundary) {
         state.turnActive = false;
         renderPlayBoards();
-        if (state.cpuMode) {
+        if (state.gameMode === "cpu" && state.cpuMode) {
           runCpuTurnStepByStep();
         } else {
           const client = getSyncClient();
@@ -955,7 +985,7 @@
 
       state.pos = res.nextPos;
 
-      if (!state.cpuMode) {
+      if (state.gameMode === "pvp") {
         const client = getSyncClient();
         if (client && state.roomCode && (state.role === "A" || state.role === "B")) {
           try {
@@ -968,7 +998,7 @@
 
       if (res.reachedGoal) {
         state.reachedGoal = true;
-        if (state.cpuMode) {
+        if (state.gameMode === "cpu" && state.cpuMode) {
           runCpuTurnStepByStep();
         } else {
           state.status = "win";
