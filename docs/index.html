@@ -11,7 +11,7 @@
     <!-- タイトル画面 -->
     <section id="screen-title" class="screen active">
       <h1>Labyrinth 6×6</h1>
-      <p class="lead">モードを選んでください（CPU戦は1人用 / 対人戦は身内ルームで同期）</p>
+      <p class="lead">モードを選んでください（CPU戦は1人用 / 対人戦はルームで同期）</p>
 
       <div class="mode-switch" role="tablist" aria-label="ゲームモード">
         <button id="mode-cpu" class="mode-tab active" type="button" data-game-mode="cpu">
@@ -31,10 +31,10 @@
         <button id="btn-cpu-setup" class="primary" type="button">CPU対戦の迷路を作る</button>
       </div>
 
-      <!-- 対人戦モード用パネル（固定ルーム接続後に役割選択を表示） -->
+      <!-- 対人戦モード用パネル（ルーム接続後に役割選択を表示） -->
       <div id="pvp-entry-panel" class="panel hidden">
         <div class="actions">
-          <button id="btn-connect-pvp" class="primary" type="button">身内ルームに接続</button>
+          <button id="btn-connect-pvp" class="primary" type="button">ルームに接続</button>
           <span id="room-status" class="hint">未接続</span>
         </div>
 
@@ -93,7 +93,7 @@
 
       <div id="pvp-controls" class="panel hidden">
         <div class="pvp-note">
-          対人戦：固定ルームで迷路を確定すると、相手側へ自動反映されます。
+          対人戦：ルームで迷路を確定すると、相手側へ自動反映されます。
         </div>
         <div class="actions">
           <button id="btn-go-setup" class="ghost" type="button">迷路作成に戻る</button>

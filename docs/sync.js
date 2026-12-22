@@ -1,22 +1,22 @@
 (() => {
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
-const firebaseConfig = {
-  apiKey: "AIzaSyCyH3DEHJ4AIyFYH1rtcYu6pJBSzPJ8jC4",
-  authDomain: "labyrinth-game-cc8d4.firebaseapp.com",
-  databaseURL: "https://labyrinth-game-cc8d4-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "labyrinth-game-cc8d4",
-  storageBucket: "labyrinth-game-cc8d4.firebasestorage.app",
-  messagingSenderId: "240932999121",
-  appId: "1:240932999121:web:65fc80099c355e1e699af0",
-  measurementId: "G-SCYKQRWRVV"
-};
+  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+  const firebaseConfig = {
+    apiKey: "AIzaSyCyH3DEHJ4AIyFYH1rtcYu6pJBSzPJ8jC4",
+    authDomain: "labyrinth-game-cc8d4.firebaseapp.com",
+    databaseURL: "https://labyrinth-game-cc8d4-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "labyrinth-game-cc8d4",
+    storageBucket: "labyrinth-game-cc8d4.firebasestorage.app",
+    messagingSenderId: "240932999121",
+    appId: "1:240932999121:web:65fc80099c355e1e699af0",
+    measurementId: "G-SCYKQRWRVV",
+  };
 
   function createFirebaseSync() {
     if (!window.firebase) {
       throw new Error("Firebase SDK が読み込まれていません。");
     }
     if (!firebase.apps.length) {
-      firebase.initializeApp(FIREBASE_CONFIG);
+      firebase.initializeApp(firebaseConfig);
     }
     const db = firebase.database();
     const roomRef = (code) => db.ref(`rooms/${code.trim().toUpperCase()}`);
