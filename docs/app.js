@@ -36,6 +36,7 @@
     lastResetAt: null,
     finishRedirectTimer: null,
     handledFinishAt: null,
+    handledOppMoveKey: null,
 
     oppMaze: null,
     pos: [0, 0],
@@ -166,6 +167,7 @@
     state.revealOppWalls = false;
     state.turnActive = false;
     state.reachedGoal = false;
+    state.handledOppMoveKey = null;
     state.turn = 0;
     state.status = "idle";
     state.validatedMazeCode = "";
@@ -301,6 +303,7 @@
 
     const mazes = data.mazes || {};
     const positions = data.positions || {};
+    const moves = data.moves || {};
     const oppRole = state.role === "A" ? "B" : state.role === "B" ? "A" : null;
 
     if (oppRole && mazes[oppRole]) {
@@ -315,11 +318,14 @@
           state.revealOppWalls = false;
           state.reachedGoal = false;
           state.turn = data.turn || 1;
-          state.turnActive = true;
+          state.turnActive = state.role === "A";
           state.status = "ongoing";
           const statusEl = $("play-status");
           if (statusEl) {
-            statusEl.textContent = `相手（${oppRole}）の迷路を受信しました！`;
+            statusEl.textContent =
+              state.turnActive
+                ? `相手（${oppRole}）の迷路を受信！あなたの番です。`
+                : `相手（${oppRole}）の迷路を受信！相手の番です。`;
           }
         }
       } catch (_) {
@@ -327,8 +333,25 @@
       }
     }
 
-    if (data.turn) {
-      state.turn = data.turn;
+    // 相手の衝突/ターン終了を検知して手番を切り替え（2連続衝突でも確実に反映）
+    if (oppRole && state.status === "ongoing") {
+      const currentTurn = Number(data.turn || state.turn || 1);
+      const turnMoves = moves[currentTurn] || moves[String(currentTurn)] || {};
+      const oppMove = turnMoves[oppRole];
+      if (oppMove && oppMove.hit) {
+        const moveKey = `${currentTurn}:${oppRole}:${oppMove.dir}:${oppMove.pos ? oppMove.pos.join(",") : ""}`;
+        if (moveKey !== state.handledOppMoveKey) {
+          state.handledOppMoveKey = moveKey;
+          state.turn = currentTurn + 1;
+          state.turnActive = true;
+          const statusEl = $("play-status");
+          if (statusEl) {
+            statusEl.textContent = `相手（${oppRole}）が壁に衝突！ターン ${state.turn}：あなたの番です。`;
+          }
+        }
+      } else if (data.turn && data.turn !== state.turn) {
+        state.turn = data.turn;
+      }
     }
 
     if (isObserverRole()) {
@@ -383,27 +406,37 @@
   }
 
   function updateTurnVisualIndicator(observer, isGameOver) {
-    const mineBoard = $("play-board-mine");
-    const oppBoard = $("play-board-opp");
-    const mineCard = mineBoard ? mineBoard.closest(".board-card") : null;
-    const oppCard = oppBoard ? oppBoard.closest(".board-card") : null;
-    const titleMine = $("title-board-mine");
-    const titleOpp = $("title-board-opp");
+    const mineCard = $("card-board-mine");
+    const oppCard = $("card-board-opp");
+    const badgeMine = $("badge-board-mine");
+    const badgeOpp = $("badge-board-opp");
 
-    [mineCard, oppCard, titleMine, titleOpp].forEach((el) => {
+    [mineCard, oppCard].forEach((el) => {
       if (!el) return;
       el.classList.remove("turn-mine", "turn-opp");
     });
 
-    if (observer || isGameOver || state.status !== "ongoing") return;
+    if (observer) {
+      if (badgeMine) badgeMine.textContent = "A";
+      if (badgeOpp) badgeOpp.textContent = "B";
+      return;
+    }
+
+    if (isGameOver || state.status !== "ongoing") {
+      if (badgeMine) badgeMine.textContent = "終了";
+      if (badgeOpp) badgeOpp.textContent = "終了";
+      return;
+    }
 
     const isMyTurn = state.cpuMode ? !state.cpuAnimating && state.turnActive : Boolean(state.turnActive);
     if (isMyTurn) {
       if (mineCard) mineCard.classList.add("turn-mine");
-      if (titleMine) titleMine.classList.add("turn-mine");
+      if (badgeMine) badgeMine.textContent = "あなたの番";
+      if (badgeOpp) badgeOpp.textContent = "待機";
     } else {
       if (oppCard) oppCard.classList.add("turn-opp");
-      if (titleOpp) titleOpp.classList.add("turn-opp");
+      if (badgeMine) badgeMine.textContent = "待機";
+      if (badgeOpp) badgeOpp.textContent = state.cpuMode ? "CPUの番" : "相手の番";
     }
   }
 
@@ -481,16 +514,11 @@
       const titleOpp = $("title-board-opp");
       if (titleMine) {
         titleMine.textContent = shouldReveal
-          ? "自分が攻略中（勝敗確定：全壁公開）"
-          : state.cpuMode && state.turnActive
-            ? "自分が攻略中（あなたの手番）"
-            : "自分が攻略中（壁は衝突時のみ表示）";
+          ? "自分が攻略中（全壁公開）"
+          : "自分が攻略中";
       }
       if (titleOpp) {
-        titleOpp.textContent =
-          state.cpuMode && state.cpuAnimating
-            ? "CPUが攻略中（1マスずつ移動中...）"
-            : "相手が攻略中（自分が作成した迷路・全壁表示）";
+        titleOpp.textContent = state.cpuMode ? "CPUが攻略中" : "相手が攻略中";
       }
 
       const mineWalls = shouldReveal ? state.oppMaze.wallSet : state.knownWalls;
@@ -535,8 +563,8 @@
     } else {
       const titleMine = $("title-board-mine");
       const titleOpp = $("title-board-opp");
-      if (titleMine) titleMine.textContent = "プレイヤー A の攻略盤面（全壁表示）";
-      if (titleOpp) titleOpp.textContent = "プレイヤー B の攻略盤面（全壁表示）";
+      if (titleMine) titleMine.textContent = "プレイヤー A の盤面";
+      if (titleOpp) titleOpp.textContent = "プレイヤー B の盤面";
 
       renderBoard($("play-board-mine"), {
         wallSet: state.obsMazeA ? state.obsMazeA.wallSet : new Set(),
@@ -562,12 +590,6 @@
         header.textContent = `[PVP / 観戦] ターン ${state.obsTurn}`;
       }
     }
-  }
-
-  function appendLog(msg) {
-    const el = $("play-log");
-    if (!el) return;
-    el.textContent = `${msg}\n` + el.textContent;
   }
 
   function enterSetupScreen() {
@@ -659,7 +681,6 @@
       state.cpuPos = choice.nextPos;
       visited.add(`${state.cpuPos[0]},${state.cpuPos[1]}`);
       stepsTaken += 1;
-      appendLog(`T${state.turn} CPU -> (${state.cpuPos[0]}, ${state.cpuPos[1]})`);
       renderPlayBoards();
 
       if (choice.reachedGoal) {
@@ -853,6 +874,7 @@
       state.knownWalls = new Set();
       state.revealOppWalls = false;
       state.reachedGoal = false;
+      state.handledOppMoveKey = null;
       state.turn = 1;
       state.turnActive = true;
       state.status = "ongoing";
@@ -893,14 +915,10 @@
       state.turn = 1;
       state.turnActive = true;
       state.status = "ongoing";
-      const logEl = $("play-log");
-      if (logEl) logEl.textContent = "";
-      if (statusEl) statusEl.textContent = "ターン1：あなたの手番です（壁にぶつかるまで移動できます）。";
-      appendLog("CPU戦スタート（右の盤面は検証済みの自分が作った迷路・全壁表示）");
+      if (statusEl) statusEl.textContent = "ターン1：あなたの番です（壁にぶつかるまで移動できます）。";
       renderPlayBoards();
     } catch (err) {
       if (statusEl) statusEl.textContent = `開始エラー: ${err.message}`;
-      appendLog(`ERROR: ${err.message}`);
     }
   });
 
@@ -913,7 +931,6 @@
       const res = E.stepOneCell(state.pos, state.oppMaze, dir, state.knownWalls);
 
       if (res.hitWall || res.hitBoundary) {
-        appendLog(`T${state.turn} ${dir}: 壁/境界に衝突！ターン終了`);
         state.turnActive = false;
         renderPlayBoards();
         if (state.cpuMode) {
@@ -928,16 +945,15 @@
             });
           }
           state.turn += 1;
-          state.turnActive = true;
+          state.turnActive = false;
           const statusEl = $("play-status");
-          if (statusEl) statusEl.textContent = `ターン ${state.turn}：あなたの手番です。`;
+          if (statusEl) statusEl.textContent = `壁に衝突！ターン ${state.turn}：相手の番を待っています。`;
           renderPlayBoards();
         }
         return;
       }
 
       state.pos = res.nextPos;
-      appendLog(`T${state.turn} ${dir} -> (${state.pos[0]}, ${state.pos[1]})`);
 
       if (!state.cpuMode) {
         const client = getSyncClient();

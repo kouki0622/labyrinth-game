@@ -109,12 +109,18 @@
 
       <!-- 2面表示エリア -->
       <div id="dual-boards" class="dual-boards">
-        <div class="board-card">
-          <div class="board-title" id="title-board-mine">自分が攻略中（壁は衝突時のみ表示）</div>
+        <div id="card-board-mine" class="board-card">
+          <div class="board-header">
+            <div class="board-title" id="title-board-mine">自分が攻略中</div>
+            <span class="turn-badge" id="badge-board-mine">待機</span>
+          </div>
           <div id="play-board-mine" class="board" aria-label="自分の探索ボード"></div>
         </div>
-        <div class="board-card">
-          <div class="board-title" id="title-board-opp">相手が攻略中（自分が作成した迷路・全壁表示）</div>
+        <div id="card-board-opp" class="board-card">
+          <div class="board-header">
+            <div class="board-title" id="title-board-opp">相手が攻略中</div>
+            <span class="turn-badge" id="badge-board-opp">待機</span>
+          </div>
           <div id="play-board-opp" class="board" aria-label="相手の探索ボード"></div>
         </div>
       </div>
@@ -129,8 +135,6 @@
           <button class="dir-btn" type="button" data-dir="D">▼</button>
         </div>
       </div>
-
-      <div id="play-log" class="log"></div>
     </section>
   </main>
 
