@@ -37,6 +37,9 @@
     finishRedirectTimer: null,
     handledFinishAt: null,
     handledOppMoveKey: null,
+    lastOppMazeCode: "",
+    lastObsMazeA: "",
+    lastObsMazeB: "",
 
     oppMaze: null,
     pos: [0, 0],
@@ -164,24 +167,33 @@
     state.cpuReachedGoal = false;
   }
 
-  function resetLocalMatchState() {
+  function resetLocalMatchState(keepRole = false) {
     clearCpuState();
     if (state.finishRedirectTimer) {
       clearTimeout(state.finishRedirectTimer);
       state.finishRedirectTimer = null;
     }
-    state.role = null;
+    if (!keepRole) {
+      state.role = null;
+    }
     state.oppMaze = null;
+    state.pos = [...state.myMaze.start];
     state.knownWalls = new Set();
     state.revealOppWalls = false;
     state.turnActive = false;
     state.reachedGoal = false;
+    state.handledFinishAt = null;
     state.handledOppMoveKey = null;
+    state.lastOppMazeCode = "";
+    state.lastObsMazeA = "";
+    state.lastObsMazeB = "";
     state.turn = 0;
     state.status = "idle";
     state.validatedMazeCode = "";
     state.obsMazeA = null;
     state.obsMazeB = null;
+    state.obsPosA = [0, 0];
+    state.obsPosB = [0, 0];
     state.obsTurn = 0;
     invalidateMazeValidation("BFS: 未検証");
     updatePlayProceedButton();
@@ -205,7 +217,6 @@
       t.classList.toggle("active", t.dataset.gameMode === "pvp");
     });
 
-    // 案B：試合終了後の後始末として、勝者側がルームデータを次回戦向けに初期化
     const client = getSyncClient();
     if (client && state.roomCode && winnerRole && state.role === winnerRole) {
       try {
@@ -216,7 +227,7 @@
     }
 
     await releaseCurrentSeat();
-    resetLocalMatchState();
+    resetLocalMatchState(false);
 
     const statusEl = $("room-status");
     if (statusEl) {
@@ -251,7 +262,7 @@
         if (data.resetAt && state.lastResetAt && data.resetAt !== state.lastResetAt) {
           state.lastResetAt = data.resetAt;
           state.roomData = data;
-          resetLocalMatchState();
+          resetLocalMatchState(false);
           const status = $("room-status");
           if (status) status.textContent = "部屋が解散・初期化されました。役割を選び直してください。";
           updateModeUi();
@@ -280,7 +291,7 @@
 
     const client = getSyncClient();
     if (!client) {
-      resetLocalMatchState();
+      resetLocalMatchState(false);
       state.roomCode = "";
       if (statusEl) statusEl.textContent = "未接続";
       updateModeUi();
@@ -292,7 +303,7 @@
       const resetAt = await client.dissolveRoom(state.roomCode || DEFAULT_ROOM_CODE);
       state.lastResetAt = resetAt;
       state.roomCode = DEFAULT_ROOM_CODE;
-      resetLocalMatchState();
+      resetLocalMatchState(false);
       if (statusEl) statusEl.textContent = "部屋を解散しました。役割を選び直してください。";
       updateModeUi();
       showScreen("screen-title");
@@ -304,6 +315,20 @@
   function applyRoomSnapshot(data) {
     if (state.gameMode !== "pvp" || !E) return;
     clearCpuState();
+
+    const mazes = data.mazes || {};
+    const positions = data.positions || {};
+    const moves = data.moves || {};
+
+    // 1 & 2: ルームが setup に戻って mazes が空になったら、ローカルの盤面・判定キーを完全クリア
+    if (data.status === "setup" && Object.keys(mazes).length === 0) {
+      const hadMatchState = Boolean(state.oppMaze || state.obsMazeA || state.obsMazeB || state.handledOppMoveKey || state.handledFinishAt);
+      if (hadMatchState) {
+        resetLocalMatchState(true);
+        const statusEl = $("play-status");
+        if (statusEl) statusEl.textContent = "次の試合の準備中です。迷路を確定してください。";
+      }
+    }
 
     if (data.status === "finished" && data.finishedAt && data.finishedAt !== state.handledFinishAt) {
       state.handledFinishAt = data.finishedAt;
@@ -322,22 +347,21 @@
 
     if (!state.role) return;
 
-    const mazes = data.mazes || {};
-    const positions = data.positions || {};
-    const moves = data.moves || {};
     const oppRole = state.role === "A" ? "B" : state.role === "B" ? "A" : null;
 
     if (oppRole && mazes[oppRole]) {
       try {
-        const decoded = E.decodeMaze(mazes[oppRole]);
-        const isNewOpp = !state.oppMaze;
-        state.oppMaze = decoded;
-        if (isNewOpp) {
-          const initOppPos = Array.isArray(positions[oppRole]) ? positions[oppRole] : decoded.start;
-          state.pos = [...initOppPos];
+        const oppCode = mazes[oppRole];
+        const isMazeChanged = oppCode !== state.lastOppMazeCode;
+        if (isMazeChanged || !state.oppMaze) {
+          const decoded = E.decodeMaze(oppCode);
+          state.oppMaze = decoded;
+          state.lastOppMazeCode = oppCode;
+          state.pos = [...decoded.start];
           state.knownWalls = new Set();
           state.revealOppWalls = false;
           state.reachedGoal = false;
+          state.handledOppMoveKey = null;
           state.turn = data.turn || 1;
           state.turnActive = state.role === "A";
           state.status = "ongoing";
@@ -376,8 +400,14 @@
 
     if (isObserverRole()) {
       try {
-        if (mazes.A) state.obsMazeA = E.decodeMaze(mazes.A);
-        if (mazes.B) state.obsMazeB = E.decodeMaze(mazes.B);
+        if (mazes.A && mazes.A !== state.lastObsMazeA) {
+          state.obsMazeA = E.decodeMaze(mazes.A);
+          state.lastObsMazeA = mazes.A;
+        }
+        if (mazes.B && mazes.B !== state.lastObsMazeB) {
+          state.obsMazeB = E.decodeMaze(mazes.B);
+          state.lastObsMazeB = mazes.B;
+        }
         if (Array.isArray(positions.A)) state.obsPosA = positions.A;
         if (Array.isArray(positions.B)) state.obsPosB = positions.B;
         if (data.turn) state.obsTurn = data.turn;
@@ -562,7 +592,7 @@
         ? state.cpuMaze
           ? state.cpuPos
           : null
-        : (state.roomData && state.roomData.positions && state.roomData.positions[oppRole]) || null;
+        : (state.roomData && state.roomData.positions && state.roomData.positions[oppRole]) || state.myMaze.start;
 
       renderBoard($("play-board-opp"), {
         wallSet: oppBoardWalls,
@@ -796,7 +826,6 @@
             return;
           }
 
-          // 案A：前回の試合結果（finished）が残ったまま A が入室した場合は自動リセット
           if (requestedRole === "A" && state.roomData && state.roomData.status === "finished") {
             await client.resetRoomForRematch(state.roomCode);
           }
@@ -872,7 +901,8 @@
       const client = getSyncClient();
       if (client && state.gameMode === "pvp" && state.roomCode && (state.role === "A" || state.role === "B")) {
         await client.saveMaze(state.roomCode, state.role, code);
-        if (errs) errs.textContent = "検証OK！ルームに迷路を送信しました。";
+        await client.updatePosition(state.roomCode, state.role, [...state.myMaze.start], state.turn || 1);
+        if (errs) errs.textContent = "検証OK！ルームに迷路と初期位置を送信しました。";
       } else if (errs) {
         errs.textContent = "検証OK！対戦画面へ進めます。";
       }
