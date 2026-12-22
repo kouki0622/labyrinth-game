@@ -11,7 +11,7 @@
     <!-- タイトル画面 -->
     <section id="screen-title" class="screen active">
       <h1>Labyrinth 6×6</h1>
-      <p class="lead">モードを選んでください（CPU戦は1人用 / 対人戦は4人対応：対戦2・観戦2）</p>
+      <p class="lead">モードを選んでください（CPU戦は1人用 / 対人戦は身内ルームで同期）</p>
 
       <div class="mode-switch" role="tablist" aria-label="ゲームモード">
         <button id="mode-cpu" class="mode-tab active" type="button" data-game-mode="cpu">
@@ -31,23 +31,17 @@
         <button id="btn-cpu-setup" class="primary" type="button">CPU対戦の迷路を作る</button>
       </div>
 
-      <!-- 対人戦モード用パネル（ルーム入室後に役割選択を表示） -->
+      <!-- 対人戦モード用パネル（固定ルーム接続後に役割選択を表示） -->
       <div id="pvp-entry-panel" class="panel hidden">
         <div class="actions">
-          <input id="room-code-input" type="text" placeholder="ルームコード（例: ABCD）" maxlength="8" />
-          <button id="btn-create-room" class="secondary" type="button">部屋を作る</button>
-          <button id="btn-join-room" class="primary" type="button">参加</button>
-        </div>
-        <div class="actions">
-          <button id="btn-copy-room-url" class="ghost" type="button">招待URLをコピー</button>
+          <button id="btn-connect-pvp" class="primary" type="button">身内ルームに接続</button>
           <span id="room-status" class="hint">未接続</span>
         </div>
 
         <div id="role-select-box" class="role-grid hidden">
           <button class="role-btn" type="button" data-role="A">プレイヤー A</button>
           <button class="role-btn" type="button" data-role="B">プレイヤー B</button>
-          <button class="role-btn" type="button" data-role="C">観戦者 C</button>
-          <button class="role-btn" type="button" data-role="D">観戦者 D</button>
+          <button class="role-btn" type="button" data-role="OBS">観戦者</button>
         </div>
       </div>
     </section>
@@ -59,7 +53,7 @@
         <strong id="setup-role-label">迷路作成</strong>
       </header>
       <p class="hint">
-        スタート・ゴール・壁20個を設定します。未確定でもテスト用に遷移できます。
+        スタート・ゴール・壁20個を設定し、「検証して確定」を押してから対戦へ進んでください。
       </p>
       <div class="toolbar">
         <button class="mode-btn active" type="button" data-mode="start">スタート</button>
@@ -99,7 +93,7 @@
 
       <div id="pvp-controls" class="panel hidden">
         <div class="pvp-note">
-          対人戦：部屋に参加して迷路を確定すると、相手側へ自動反映されます。
+          対人戦：固定ルームで迷路を確定すると、相手側へ自動反映されます。
         </div>
         <div class="actions">
           <button id="btn-go-setup" class="ghost" type="button">迷路作成に戻る</button>

@@ -1,10 +1,11 @@
 (() => {
   const E = window.LabyrinthEngine;
   const S = window.LabyrinthSync;
+  const DEFAULT_ROOM_CODE = "MAIN";
 
   const state = {
     gameMode: "cpu", // "cpu" | "pvp"
-    role: null, // pvp用: "A" | "B" | "C" | "D"
+    role: null, // pvp用: "A" | "B" | "OBS"
     setupMode: "start", // "start" | "goal" | "wall"
     myMaze: {
       start: [0, 0],
@@ -62,7 +63,7 @@
   }
 
   function isObserverRole() {
-    return state.gameMode === "pvp" && (state.role === "C" || state.role === "D");
+    return state.gameMode === "pvp" && state.role === "OBS";
   }
 
   function getSetupTitleText() {
@@ -91,7 +92,7 @@
       desc.textContent =
         state.gameMode === "cpu"
           ? "1人テスト用：役割分けなしで自分の迷路を作成してからCPU戦を始められます。"
-          : "2人対戦用：部屋に入ってから「プレイヤー A / B」または「観戦者 C / D」を選びます。";
+          : "身内対戦用：固定ルームに接続してから「プレイヤー A / B」または「観戦者」を選びます。";
     }
     setHidden("cpu-entry-panel", state.gameMode !== "cpu");
     setHidden("pvp-entry-panel", state.gameMode !== "pvp");
@@ -100,15 +101,6 @@
     document.querySelectorAll(".role-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.role === state.role);
     });
-  }
-
-  function generateRoomCode() {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let code = "";
-    for (let i = 0; i < 4; i += 1) {
-      code += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return code;
   }
 
   function getSyncClient() {
@@ -124,25 +116,9 @@
     }
   }
 
-  function updateRoomUrl(code, role) {
-    try {
-      const url = new URL(location.href);
-      if (code) url.searchParams.set("room", code);
-      if (role) url.searchParams.set("role", role);
-      else url.searchParams.delete("role");
-      history.replaceState(null, "", url.toString());
-    } catch (_) {
-      // 無視
-    }
-  }
-
-  async function connectRoom(rawCode, { createIfMissing = false } = {}) {
-    const code = (rawCode || "").trim().toUpperCase();
+  async function connectDefaultRoom() {
+    const code = DEFAULT_ROOM_CODE;
     const statusEl = $("room-status");
-    if (!code) {
-      if (statusEl) statusEl.textContent = "ルームコードを入力してください。";
-      return;
-    }
     const client = getSyncClient();
     if (!client) {
       if (statusEl) statusEl.textContent = "オフライン/未設定（CPU戦はそのまま遊べます）";
@@ -154,14 +130,9 @@
         state.unsubscribeRoom();
         state.unsubscribeRoom = null;
       }
-      if (createIfMissing) {
-        await client.ensureRoom(code);
-      }
+      await client.ensureRoom(code);
       state.roomCode = code;
-      const input = $("room-code-input");
-      if (input) input.value = code;
-      updateRoomUrl(code, state.role);
-      if (statusEl) statusEl.textContent = `接続中: ${code}（役割を選んでください）`;
+      if (statusEl) statusEl.textContent = "接続済み（役割を選んでください）";
       updateModeUi();
 
       state.unsubscribeRoom = client.subscribe(code, (data) => {
@@ -395,7 +366,7 @@
 
       const header = $("play-header");
       if (header) {
-        header.textContent = `[PVP / 観戦 ${state.role}] ターン ${state.obsTurn}`;
+        header.textContent = `[PVP / 観戦] ターン ${state.obsTurn}`;
       }
     }
   }
@@ -431,7 +402,7 @@
     const statusEl = $("play-status");
     if (statusEl) {
       if (observer) {
-        statusEl.textContent = "観戦モード：ルーム内のA/Bの進行を待機中です。";
+        statusEl.textContent = "観戦モード：A/Bの進行を待機中です。";
       } else if (state.gameMode === "cpu") {
         statusEl.textContent = "「CPUとテスト対戦を開始」を押してください。";
       } else if (!state.oppMaze) {
@@ -482,38 +453,8 @@
     enterSetupScreen();
   });
 
-  onClick("btn-create-room", () => {
-    const input = $("room-code-input");
-    const code = (input && input.value ? input.value : generateRoomCode()).trim().toUpperCase();
-    connectRoom(code, { createIfMissing: true });
-  });
-
-  onClick("btn-join-room", () => {
-    const input = $("room-code-input");
-    connectRoom(input ? input.value : "", { createIfMissing: false });
-  });
-
-  onClick("btn-copy-room-url", async () => {
-    const input = $("room-code-input");
-    const code = (state.roomCode || (input ? input.value : "") || "").trim().toUpperCase();
-    const statusEl = $("room-status");
-    if (!code) {
-      if (statusEl) statusEl.textContent = "先に部屋を作るかコードを入力してください。";
-      return;
-    }
-    const url = new URL(location.href);
-    url.searchParams.set("room", code);
-    url.searchParams.delete("role");
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(url.toString());
-        if (statusEl) statusEl.textContent = `招待URLをコピーしました（${code}）`;
-      } else if (statusEl) {
-        statusEl.textContent = url.toString();
-      }
-    } catch (_) {
-      if (statusEl) statusEl.textContent = url.toString();
-    }
+  onClick("btn-connect-pvp", () => {
+    connectDefaultRoom();
   });
 
   document.querySelectorAll(".mode-tab").forEach((tab) => {
@@ -532,7 +473,6 @@
     btn.addEventListener("click", () => {
       if (state.gameMode !== "pvp" || !state.roomCode) return;
       state.role = btn.dataset.role;
-      updateRoomUrl(state.roomCode, state.role);
       updateModeUi();
       if (isObserverRole()) {
         enterPlayScreen();
@@ -594,7 +534,7 @@
       const client = getSyncClient();
       if (client && state.gameMode === "pvp" && state.roomCode && (state.role === "A" || state.role === "B")) {
         await client.saveMaze(state.roomCode, state.role, code);
-        if (errs) errs.textContent = `検証OK！部屋 ${state.roomCode} に迷路を送信しました。`;
+        if (errs) errs.textContent = "検証OK！身内ルームに迷路を送信しました。";
       } else if (errs) {
         errs.textContent = "検証OK！対戦画面へ進めます。";
       }
@@ -728,21 +668,6 @@
   onClick("btn-back-title-setup", () => showScreen("screen-title"));
   onClick("btn-back-title-play", () => showScreen("screen-title"));
 
-  const params = new URLSearchParams(location.search);
-  const initRoom = params.get("room");
-  const initRole = params.get("role");
-  if (initRole && ["A", "B", "C", "D"].includes(initRole)) {
-    state.role = initRole;
-  }
   updatePlayProceedButton();
-  if (initRoom) {
-    state.gameMode = "pvp";
-    document.querySelectorAll(".mode-tab").forEach((t) => {
-      t.classList.toggle("active", t.dataset.gameMode === "pvp");
-    });
-    updateModeUi();
-    connectRoom(initRoom, { createIfMissing: false });
-  } else {
-    updateModeUi();
-  }
+  updateModeUi();
 })();
