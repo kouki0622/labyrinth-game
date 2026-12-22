@@ -124,28 +124,84 @@
     return { start: obj.start, goal: obj.goal, wallSet: res.wallSet };
   }
 
-  function slide(pos, maze, dir, knownWalls, size = GRID_SIZE) {
+  function stepOneCell(pos, maze, dir, knownWalls, size = GRID_SIZE) {
     const [dr, dc] = DIRS[dir];
+    const nxt = [pos[0] + dr, pos[1] + dc];
+
+    if (pos[0] === maze.goal[0] && pos[1] === maze.goal[1]) {
+      return { nextPos: [...pos], moved: false, hitWall: false, hitBoundary: false, reachedGoal: true };
+    }
+    if (!inBounds(nxt, size)) {
+      return { nextPos: [...pos], moved: false, hitWall: false, hitBoundary: true, reachedGoal: false };
+    }
+    const edge = normalizeWall(pos, nxt, size);
+    if (maze.wallSet.has(edge)) {
+      knownWalls.add(edge);
+      return { nextPos: [...pos], moved: false, hitWall: true, hitBoundary: false, reachedGoal: false };
+    }
+    const reachedGoal = nxt[0] === maze.goal[0] && nxt[1] === maze.goal[1];
+    return { nextPos: nxt, moved: true, hitWall: false, hitBoundary: false, reachedGoal };
+  }
+
+  function generateRandomMaze(size = GRID_SIZE, requiredWalls = REQUIRED_WALLS, start = [0, 0], goal = [size - 1, size - 1]) {
+    const allEdges = [];
+    for (let r = 0; r < size; r += 1) {
+      for (let c = 0; c < size; c += 1) {
+        if (r + 1 < size) allEdges.push([[r, c], [r + 1, c]]);
+        if (c + 1 < size) allEdges.push([[r, c], [r, c + 1]]);
+      }
+    }
+
+    const safeStart = start[0] === goal[0] && start[1] === goal[1] ? [0, 0] : start;
+    const safeGoal =
+      safeStart[0] === goal[0] && safeStart[1] === goal[1] ? [size - 1, size - 1] : goal;
+
+    for (let attempt = 0; attempt < 500; attempt += 1) {
+      const pool = [...allEdges];
+      for (let i = pool.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      const picked = pool.slice(0, requiredWalls);
+      const res = validateMaze(safeStart, safeGoal, picked, size, requiredWalls);
+      if (res.ok) {
+        return { start: [...safeStart], goal: [...safeGoal], wallSet: res.wallSet };
+      }
+    }
+    // フォールバック：空の壁集合から最小限の壁で到達可能盤面を返す
+    return { start: [...safeStart], goal: [...safeGoal], wallSet: new Set() };
+  }
+
+  function runCpuTurn(pos, maze, knownWalls, maxSteps = 5, size = GRID_SIZE) {
     let cur = [...pos];
     const path = [[...cur]];
     let reachedGoal = cur[0] === maze.goal[0] && cur[1] === maze.goal[1];
+    let hitStop = false;
 
-    while (!reachedGoal) {
-      const nxt = [cur[0] + dr, cur[1] + dc];
-      if (!inBounds(nxt, size)) break;
-      const edge = normalizeWall(cur, nxt, size);
-      if (maze.wallSet.has(edge)) {
-        knownWalls.add(edge);
+    for (let step = 0; step < maxSteps && !reachedGoal && !hitStop; step += 1) {
+      const candidates = Object.keys(DIRS).map((dir) => {
+        const [dr, dc] = DIRS[dir];
+        const nxt = [cur[0] + dr, cur[1] + dc];
+        const blocked = !inBounds(nxt, size) || knownWalls.has(normalizeWall(cur, nxt, size));
+        const dist = blocked
+          ? 999
+          : Math.abs(maze.goal[0] - nxt[0]) + Math.abs(maze.goal[1] - nxt[1]);
+        return { dir, blocked, dist };
+      });
+      candidates.sort((a, b) => a.dist - b.dist + (Math.random() - 0.5) * 1.2);
+      const chosen = candidates[0].dir;
+
+      const res = stepOneCell(cur, maze, chosen, knownWalls, size);
+      if (res.hitWall || res.hitBoundary) {
+        hitStop = true;
         break;
       }
-      cur = nxt;
+      cur = res.nextPos;
       path.push([...cur]);
-      if (cur[0] === maze.goal[0] && cur[1] === maze.goal[1]) {
-        reachedGoal = true;
-        break;
-      }
+      reachedGoal = res.reachedGoal;
     }
-    return { endPos: cur, path, reachedGoal };
+
+    return { endPos: cur, path, reachedGoal, hitStop };
   }
 
   window.LabyrinthEngine = {
@@ -156,6 +212,8 @@
     validateMaze,
     encodeMaze,
     decodeMaze,
-    slide,
+    stepOneCell,
+    generateRandomMaze,
+    runCpuTurn,
   };
 })();

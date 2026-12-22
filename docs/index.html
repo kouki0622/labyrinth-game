@@ -11,28 +11,54 @@
     <!-- タイトル画面 -->
     <section id="screen-title" class="screen active">
       <h1>Labyrinth 6×6</h1>
-      <p class="lead">役割を選んでください（4人対応：対戦2 / 観戦2）</p>
+      <p class="lead">モードと役割を選んでください（4人対応：対戦2 / 観戦2）</p>
+
+      <div class="panel">
+        <div class="actions">
+          <input id="room-code-input" type="text" placeholder="ルームコード（例: ABCD）" maxlength="8" />
+          <button id="btn-create-room" class="secondary" type="button">部屋を作る</button>
+          <button id="btn-join-room" class="primary" type="button">参加</button>
+        </div>
+        <div class="actions">
+          <button id="btn-copy-room-url" class="ghost" type="button">招待URLをコピー</button>
+          <span id="room-status" class="hint">未接続</span>
+        </div>
+      </div>
+
+      <div class="mode-switch" role="tablist" aria-label="ゲームモード">
+        <button id="mode-cpu" class="mode-tab active" type="button" data-game-mode="cpu">
+          CPU対戦モード
+        </button>
+        <button id="mode-pvp" class="mode-tab" type="button" data-game-mode="pvp">
+          対人戦モード
+        </button>
+      </div>
+
+      <p id="mode-description" class="hint">
+        1人テスト用：A/Bでも自分の迷路を作成してからCPU戦を始められます。
+      </p>
+
       <div class="role-grid">
-        <button class="role-btn" data-role="A">プレイヤー A</button>
-        <button class="role-btn" data-role="B">プレイヤー B</button>
-        <button class="role-btn" data-role="C">観戦者 C</button>
-        <button class="role-btn" data-role="D">観戦者 D</button>
+        <button class="role-btn" type="button" data-role="A">プレイヤー A</button>
+        <button class="role-btn" type="button" data-role="B">プレイヤー B</button>
+        <button class="role-btn" type="button" data-role="C">観戦者 C</button>
+        <button class="role-btn" type="button" data-role="D">観戦者 D</button>
       </div>
     </section>
 
     <!-- 迷路作成画面（A / B 用） -->
     <section id="screen-setup" class="screen">
       <header class="bar">
-        <button id="btn-back-title-setup" class="ghost">役割変更</button>
+        <button id="btn-back-title-setup" class="ghost" type="button">タイトルへ</button>
         <strong id="setup-role-label">プレイヤー A の迷路作成</strong>
       </header>
       <p class="hint">
-        相手が探索する迷路を作成します。モードを選んでタップしてください。
+        スタート・ゴール・壁20個を設定します。未確定でもテスト用に遷移できます。
       </p>
       <div class="toolbar">
-        <button class="mode-btn active" data-mode="start">スタート</button>
-        <button class="mode-btn" data-mode="goal">ゴール</button>
-        <button class="mode-btn" data-mode="wall">壁（辺をタップ）</button>
+        <button class="mode-btn active" type="button" data-mode="start">スタート</button>
+        <button class="mode-btn" type="button" data-mode="goal">ゴール</button>
+        <button class="mode-btn" type="button" data-mode="wall">壁（辺をタップ）</button>
       </div>
       <div class="status-row">
         <span id="wall-count">壁: 0 / 20</span>
@@ -42,68 +68,65 @@
       <div id="setup-board" class="board" aria-label="迷路作成ボード"></div>
 
       <div class="actions">
-        <button id="btn-clear-walls" class="ghost">壁クリア</button>
-        <button id="btn-validate-export" class="primary">検証してコード発行</button>
+        <button id="btn-random-maze" class="ghost" type="button">ランダム配置</button>
+        <button id="btn-clear-walls" class="ghost" type="button">壁クリア</button>
+        <button id="btn-validate-export" class="primary" type="button">検証して確定</button>
       </div>
 
       <div id="setup-errors" class="errors"></div>
-      <label class="field">
-        <span>自分の迷路共有コード（相手へ渡す）</span>
-        <textarea id="my-maze-code" rows="3" readonly></textarea>
-      </label>
-      <button id="btn-to-play" class="primary" disabled>対戦画面へ進む</button>
+      <div class="actions">
+        <button id="btn-to-play" class="primary" type="button">対戦画面へ進む</button>
+      </div>
     </section>
 
     <!-- 対戦・観戦画面 -->
     <section id="screen-play" class="screen">
       <header class="bar">
-        <button id="btn-back-title-play" class="ghost">役割変更</button>
+        <button id="btn-back-title-play" class="ghost" type="button">タイトルへ</button>
         <strong id="play-header">ターン 0</strong>
       </header>
 
-      <div id="player-import-box" class="panel">
-        <label class="field">
-          <span>相手の迷路コードを取り込む</span>
-          <textarea id="opponent-maze-code" rows="2" placeholder="相手から受け取ったコードを貼り付け"></textarea>
-        </label>
-        <button id="btn-import-opponent" class="secondary">相手迷路を反映</button>
+      <div id="cpu-controls" class="panel">
+        <button id="btn-start-cpu" class="primary" type="button">CPUとテスト対戦を開始</button>
+        <button id="btn-go-setup-cpu" class="ghost" type="button">迷路作成に戻る</button>
       </div>
 
-      <div id="observer-import-box" class="panel hidden">
-        <label class="field">
-          <span>Aの迷路コード</span>
-          <textarea id="obs-code-a" rows="2"></textarea>
-        </label>
-        <label class="field">
-          <span>Bの迷路コード</span>
-          <textarea id="obs-code-b" rows="2"></textarea>
-        </label>
-        <button id="btn-obs-load" class="secondary">観戦盤面を反映</button>
+      <div id="pvp-controls" class="panel hidden">
+        <div class="pvp-note">
+          対人戦：部屋に参加して迷路を確定すると、相手側へ自動反映されます。
+        </div>
+        <div class="actions">
+          <button id="btn-go-setup" class="ghost" type="button">迷路作成に戻る</button>
+          <button id="btn-load-hash-opp" class="secondary" type="button">ハッシュから相手迷路を反映</button>
+        </div>
+      </div>
+
+      <div id="observer-controls" class="panel hidden">
+        <button id="btn-obs-cpu-demo" class="secondary" type="button">CPU同士の観戦デモを開始</button>
       </div>
 
       <div id="play-status" class="status-banner">待機中</div>
-      <div id="play-board" class="board" aria-label="対戦ボード"></div>
 
-      <!-- B方式 十字ボタン -->
+      <!-- 2面表示エリア -->
+      <div id="dual-boards" class="dual-boards">
+        <div class="board-card">
+          <div class="board-title" id="title-board-mine">自分が攻略中（壁は衝突時のみ表示）</div>
+          <div id="play-board-mine" class="board" aria-label="自分の探索ボード"></div>
+        </div>
+        <div class="board-card">
+          <div class="board-title" id="title-board-opp">相手が攻略中（自分が作成した迷路・全壁表示）</div>
+          <div id="play-board-opp" class="board" aria-label="相手の探索ボード"></div>
+        </div>
+      </div>
+
+      <!-- 1ターン内・自由移動十字ボタン -->
       <div id="dpad-box" class="dpad-wrap">
         <div class="dpad">
-          <button class="dir-btn" data-dir="U">▲</button>
-          <button class="dir-btn" data-dir="L">◀</button>
-          <div class="dpad-center">滑走</div>
-          <button class="dir-btn" data-dir="R">▶</button>
-          <button class="dir-btn" data-dir="D">▼</button>
-        </div>
-        <div class="simultaneous-box">
-          <label class="field">
-            <span>同時ターン解決用：相手の直前手（ローカル検証用）</span>
-            <select id="sim-opp-move">
-              <option value="U">U（上）</option>
-              <option value="D">D（下）</option>
-              <option value="L">L（左）</option>
-              <option value="R">R（右）</option>
-            </select>
-          </label>
-          <button id="btn-step" class="primary">この手で1ターン進める</button>
+          <button class="dir-btn" type="button" data-dir="U">▲</button>
+          <button class="dir-btn" type="button" data-dir="L">◀</button>
+          <div class="dpad-center" aria-hidden="true"></div>
+          <button class="dir-btn" type="button" data-dir="R">▶</button>
+          <button class="dir-btn" type="button" data-dir="D">▼</button>
         </div>
       </div>
 
@@ -111,7 +134,10 @@
     </section>
   </main>
 
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="./engine.js"></script>
+  <script src="./sync.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
