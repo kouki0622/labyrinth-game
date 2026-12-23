@@ -1019,7 +1019,13 @@
       const dir = btn.dataset.dir;
       const res = E.stepOneCell(state.pos, state.oppMaze, dir, state.knownWalls);
 
-      if (res.hitWall || res.hitBoundary) {
+      // 外周の境界にぶつかった場合は何もせず、ターンも消費しない
+      if (res.hitBoundary) {
+        return;
+      }
+
+      // 配置した20個の壁にぶつかった場合のみターン終了
+      if (res.hitWall) {
         state.turnActive = false;
         renderPlayBoards();
         if (state.gameMode === "cpu" && state.cpuMode) {
