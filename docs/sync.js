@@ -1,5 +1,4 @@
 (() => {
-  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
   const firebaseConfig = {
     apiKey: "AIzaSyCyH3DEHJ4AIyFYH1rtcYu6pJBSzPJ8jC4",
     authDomain: "labyrinth-game-cc8d4.firebaseapp.com",
@@ -28,9 +27,12 @@
         turn: 1,
         status: "setup",
         winner: null,
+        reason: null,
+        surrenderedBy: null,
         finishedAt: null,
         mazes: {},
         mazesMeta: {},
+        readyForPlay: { A: false, B: false },
         moves: {},
         positions: { A: [0, 0], B: [0, 0] },
         seats: { A: null, B: null, observers: {} },
@@ -67,7 +69,6 @@
           if (!current || current.clientId === clientId) {
             return { clientId, updatedAt: Date.now() };
           }
-          // 既に別ユーザーが占有中
           return;
         });
 
@@ -100,6 +101,10 @@
         return roomRef(code).child(`mazesMeta/${role}`).set(meta);
       },
 
+      setPlayerReady(code, role, ready = true) {
+        return roomRef(code).child(`readyForPlay/${role}`).set(Boolean(ready));
+      },
+
       updatePosition(code, role, pos, turn) {
         return roomRef(code).update({
           [`positions/${role}`]: pos,
@@ -115,20 +120,58 @@
         return roomRef(code).update({
           status: "finished",
           winner: winnerRole,
+          reason: "goal",
+          surrenderedBy: null,
           positions,
           turn,
           finishedAt: Date.now(),
         });
       },
 
+      surrenderMatch(code, loserRole, winnerRole, reason = "surrender") {
+        return roomRef(code).update({
+          status: "finished",
+          winner: winnerRole,
+          reason,
+          surrenderedBy: loserRole,
+          finishedAt: Date.now(),
+        });
+      },
+
+      async armDisconnectForfeit(code, loserRole, winnerRole) {
+        if (!code || (loserRole !== "A" && loserRole !== "B")) return null;
+        const ref = roomRef(code);
+        const disconnectRef = ref.onDisconnect();
+        await disconnectRef.update({
+          status: "finished",
+          winner: winnerRole,
+          reason: "disconnect",
+          surrenderedBy: loserRole,
+          finishedAt: firebase.database.ServerValue.TIMESTAMP,
+        });
+        return disconnectRef;
+      },
+
+      async cancelDisconnectForfeit(disconnectRef) {
+        if (!disconnectRef) return;
+        try {
+          await disconnectRef.cancel();
+        } catch (_) {
+          // 無視
+        }
+      },
+
       resetRoomForRematch(code) {
         return roomRef(code).update({
           status: "setup",
           winner: null,
+          reason: null,
+          surrenderedBy: null,
           finishedAt: null,
           turn: 1,
           mazes: {},
           mazesMeta: {},
+          readyForPlay: { A: false, B: false },
           moves: {},
           positions: { A: [0, 0], B: [0, 0] },
         });

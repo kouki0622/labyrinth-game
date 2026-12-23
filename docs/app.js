@@ -34,6 +34,7 @@
     },
     validatedMazeCode: "",
     validatedMeta: null, // { start, goal }
+    waitingForOpponent: false,
     cpuMode: false,
     cpuAnimating: false,
     cpuAnimTimer: null,
@@ -174,14 +175,12 @@
   function syncNavigationButtons() {
     const isPvpPlayer = isPlayerRole();
     const lockTitleForPvpPlayer = isPvpPlayer && !state.opponentSurrendered;
-    const isPvpMatchInProgress =
-      isPvpPlayer &&
-      (state.status === "ongoing" || Boolean(state.oppMaze) || Boolean(state.opponentSurrendered));
 
     setHidden("btn-back-title-setup", lockTitleForPvpPlayer);
     setHidden("btn-back-title-play", lockTitleForPvpPlayer);
     setHidden("btn-surrender", !isPvpPlayer || state.opponentSurrendered);
-    setHidden("btn-go-setup", isPvpMatchInProgress);
+    // 対人戦プレイヤーは試合中・待機中に「迷路作成に戻る」を出さない
+    setHidden("btn-go-setup", isPvpPlayer);
     syncMatchEndPanel();
   }
 
@@ -243,6 +242,7 @@
     if (!keepRole) {
       state.role = null;
     }
+    state.waitingForOpponent = false;
     state.oppMaze = null;
     state.pos = cloneCoord(state.myMaze.start);
     state.knownWalls = new Set();
@@ -475,6 +475,57 @@
     };
   }
 
+  function enterWaitOpponentScreen() {
+    const roleLabel = $("wait-opp-role-label");
+    if (roleLabel) roleLabel.textContent = `プレイヤー ${state.role || "-"}`;
+    const statusEl = $("wait-opp-status");
+    const oppRole = getOpponentRole();
+    if (statusEl) {
+      statusEl.textContent = `相手の迷路生成を待っています。（プレイヤー ${oppRole || "相手"} の確定待ち）`;
+    }
+    showScreen("screen-wait-opp");
+  }
+
+  function startPvpMatchFromSnapshot(data) {
+    const oppRole = getOpponentRole();
+    if (!oppRole) return false;
+    const mazes = data.mazes || {};
+    const mazesMeta = data.mazesMeta || {};
+    const readyForPlay = data.readyForPlay || {};
+
+    if (!mazes[oppRole] || !readyForPlay[oppRole]) {
+      return false;
+    }
+
+    const built = buildMazeWithMeta(mazes[oppRole], mazesMeta[oppRole] || null);
+    state.oppMaze = built;
+    state.lastOppMazeCode = mazes[oppRole];
+    state.pos = cloneCoord(built.start);
+    state.knownWalls = new Set();
+    state.revealOppWalls = false;
+    state.reachedGoal = false;
+    state.handledOppMoveKey = null;
+    state.turn = data.turn || 1;
+    state.turnActive = state.role === "A";
+    state.status = "ongoing";
+    state.waitingForOpponent = false;
+
+    syncNavigationButtons();
+    setHidden("cpu-controls", true);
+    setHidden("pvp-controls", false);
+    setHidden("dpad-box", false);
+
+    const statusEl = $("play-status");
+    if (statusEl) {
+      statusEl.textContent = state.turnActive
+        ? `両者の迷路が揃いました！ターン ${state.turn}：あなたの番です。`
+        : `両者の迷路が揃いました！ターン ${state.turn}：相手の番です。`;
+    }
+    renderPlayBoards();
+    showScreen("screen-play");
+    return true;
+  }
+
   function applyRoomSnapshot(data) {
     if (state.gameMode !== "pvp" || !E) return;
     clearCpuState();
@@ -505,6 +556,7 @@
       if (finishKey !== state.handledFinishKey) {
         state.handledFinishKey = finishKey;
         state.pendingFinishData = { ...data };
+        state.waitingForOpponent = false;
         disarmDisconnectForfeit();
 
         const winnerRole = data.winner || null;
@@ -519,6 +571,7 @@
 
         syncNavigationButtons();
         renderPlayBoards();
+        showScreen("screen-play");
 
         const playStatus = $("play-status");
         if (playStatus) {
@@ -534,35 +587,8 @@
 
     const oppRole = getOpponentRole();
 
-    if (oppRole && mazes[oppRole]) {
-      try {
-        const oppCode = mazes[oppRole];
-        const oppMeta = mazesMeta[oppRole] || null;
-        const isMazeChanged = oppCode !== state.lastOppMazeCode;
-        if (isMazeChanged || !state.oppMaze) {
-          const built = buildMazeWithMeta(oppCode, oppMeta);
-          state.oppMaze = built;
-          state.lastOppMazeCode = oppCode;
-          state.pos = cloneCoord(built.start);
-          state.knownWalls = new Set();
-          state.revealOppWalls = false;
-          state.reachedGoal = false;
-          state.handledOppMoveKey = null;
-          state.turn = data.turn || 1;
-          state.turnActive = state.role === "A";
-          state.status = "ongoing";
-          syncNavigationButtons();
-          const statusEl = $("play-status");
-          if (statusEl) {
-            statusEl.textContent =
-              state.turnActive
-                ? `相手（${oppRole}）の迷路を受信！あなたの番です。`
-                : `相手（${oppRole}）の迷路を受信！相手の番です。`;
-          }
-        }
-      } catch (_) {
-        // 無視
-      }
+    if (isPlayerRole() && state.waitingForOpponent) {
+      startPvpMatchFromSnapshot(data);
     }
 
     if (oppRole && state.status === "ongoing") {
@@ -776,6 +802,8 @@
       const oppRole = getOpponentRole();
       const myStart = cloneCoord(state.validatedMeta && state.validatedMeta.start, state.myMaze.start);
       const myGoal = cloneCoord(state.validatedMeta && state.validatedMeta.goal, state.myMaze.goal);
+      const roomPos =
+        state.roomData && state.roomData.positions && oppRole ? state.roomData.positions[oppRole] : null;
 
       const oppBoardWalls = useCpu
         ? state.cpuMaze
@@ -783,19 +811,16 @@
           : new Set()
         : state.myMaze.wallSet;
 
-      // 自分が設定したスタート・ゴールを最優先で反映（古い roomData.positions で [0, 0] に戻さない）
       const oppBoardPos = useCpu
         ? state.cpuMaze
           ? state.cpuMoved
             ? state.cpuPos
             : myStart
           : null
-        : myStart;
-      const oppBoardGoal = useCpu
-        ? state.cpuMaze
-          ? myGoal
-          : myGoal
-        : myGoal;
+        : Array.isArray(roomPos)
+          ? cloneCoord(roomPos, myStart)
+          : myStart;
+      const oppBoardGoal = myGoal;
 
       renderBoard($("play-board-opp"), {
         wallSet: oppBoardWalls,
@@ -854,7 +879,7 @@
     showScreen("screen-setup");
   }
 
-  function enterPlayScreen() {
+  async function enterPlayScreen() {
     const observer = isObserverRole();
     if (!observer && !state.validatedMazeCode) {
       const errs = $("setup-errors");
@@ -865,20 +890,33 @@
       return;
     }
 
+    if (isPlayerRole()) {
+      const client = getSyncClient();
+      if (client && state.roomCode && typeof client.setPlayerReady === "function") {
+        try {
+          await client.setPlayerReady(state.roomCode, state.role, true);
+        } catch (_) {
+          // 無視
+        }
+      }
+      const latestData = state.roomData || {};
+      if (!startPvpMatchFromSnapshot(latestData)) {
+        state.waitingForOpponent = true;
+        enterWaitOpponentScreen();
+      }
+      return;
+    }
+
     syncNavigationButtons();
     setHidden("cpu-controls", observer || state.gameMode !== "cpu");
-    setHidden("pvp-controls", observer || state.gameMode !== "pvp");
+    setHidden("pvp-controls", true);
     setHidden("dpad-box", observer);
 
     const statusEl = $("play-status");
-    if (statusEl) {
-      if (observer) {
-        statusEl.textContent = "観戦モード：A/Bの進行を待機中です。";
-      } else if (state.gameMode === "cpu") {
-        statusEl.textContent = "「CPUとテスト対戦を開始」を押してください。";
-      } else if (!state.oppMaze) {
-        statusEl.textContent = "対人戦モード：相手の迷路を待機中です。";
-      }
+    if (statusEl && observer) {
+      statusEl.textContent = "観戦モード：A/Bの進行を待機中です。";
+    } else if (statusEl && state.gameMode === "cpu") {
+      statusEl.textContent = "「CPUとテスト対戦を開始」を押してください。";
     }
     renderPlayBoards();
     showScreen("screen-play");
@@ -990,7 +1028,6 @@
     return r < 0 || r >= E.GRID_SIZE || c < 0 || c >= E.GRID_SIZE;
   }
 
-  // ハッシュ値から迷路を生成する内部ヘルパー（UIボタンは非表示・機能は維持）
   function loadMazeFromHash(hashText = location.hash) {
     if (!E) throw new Error("エンジンが未初期化です。");
     const match = String(hashText || "").match(/maze=([A-Za-z0-9_-]+)/);
@@ -1182,7 +1219,10 @@
   });
 
   onClick("btn-to-play", () => enterPlayScreen());
-  onClick("btn-go-setup", () => enterSetupScreen());
+  onClick("btn-go-setup", () => {
+    if (isPlayerRole()) return;
+    enterSetupScreen();
+  });
   onClick("btn-go-setup-cpu", () => enterSetupScreen());
 
   onClick("btn-start-cpu", () => {
@@ -1212,7 +1252,6 @@
       state.revealOppWalls = false;
       state.reachedGoal = false;
 
-      // 自分が作った迷路の start/goal から CPU がスタートする
       state.cpuMaze = { ...playerMaze, start: myStart, goal: myGoal };
       state.cpuPos = cloneCoord(myStart);
       state.cpuKnownWalls = new Set();
@@ -1240,7 +1279,6 @@
       const [dr, dc] = getDeltaForDir(dir);
       const candidatePos = [state.pos[0] + dr, state.pos[1] + dc];
 
-      // 外周（外壁）にぶつかった場合は何もせず、ターンも消費しない
       if (isOutsideGrid(candidatePos)) {
         return;
       }
@@ -1251,7 +1289,6 @@
         return;
       }
 
-      // 配置した20個の壁にぶつかった場合のみターン終了
       if (res.hitWall) {
         state.turnActive = false;
         renderPlayBoards();
@@ -1369,7 +1406,6 @@
     }
   });
 
-  // 外部・デバッグ用にハッシュ生成ヘルパーを保持
   window.LabyrinthApp = { loadMazeFromHash };
 
   updatePlayProceedButton();

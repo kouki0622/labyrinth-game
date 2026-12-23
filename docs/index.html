@@ -83,6 +83,19 @@
       </div>
     </section>
 
+    <!-- 相手の迷路生成待ち画面 -->
+    <section id="screen-wait-opp" class="screen">
+      <header class="bar">
+        <strong id="wait-opp-role-label">待機中</strong>
+      </header>
+      <div class="panel">
+        <h2>相手の迷路生成を待っています。</h2>
+        <p id="wait-opp-status" class="hint">
+          自分の迷路は確定済みです。相手が「検証して確定」および「対戦画面へ進む」を押すまでお待ちください。
+        </p>
+      </div>
+    </section>
+
     <!-- 対戦・観戦画面 -->
     <section id="screen-play" class="screen">
       <header class="bar">
@@ -97,7 +110,7 @@
 
       <div id="pvp-controls" class="panel hidden">
         <div class="pvp-note">
-          対人戦：ルームで迷路を確定すると、相手側へ自動反映されます。タイトルへ戻るには降参が必要です。
+          対人戦：両者の迷路が揃ってから開始します。タイトルへ戻るには降参が必要です。
         </div>
         <div class="actions">
           <button id="btn-go-setup" class="ghost" type="button">迷路作成に戻る</button>
