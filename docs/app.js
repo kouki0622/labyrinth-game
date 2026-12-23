@@ -179,7 +179,6 @@
     setHidden("btn-back-title-setup", lockTitleForPvpPlayer);
     setHidden("btn-back-title-play", lockTitleForPvpPlayer);
     setHidden("btn-surrender", !isPvpPlayer || state.opponentSurrendered);
-    // 対人戦プレイヤーは試合中・待機中に「迷路作成に戻る」を出さない
     setHidden("btn-go-setup", isPvpPlayer);
     syncMatchEndPanel();
   }
@@ -497,10 +496,11 @@
       return false;
     }
 
-    const built = buildMazeWithMeta(mazes[oppRole], mazesMeta[oppRole] || null);
-    state.oppMaze = built;
+    // 相手が作成した迷路の start/goal を自分の攻略開始位置・ゴールにする
+    const builtOppMaze = buildMazeWithMeta(mazes[oppRole], mazesMeta[oppRole] || null);
+    state.oppMaze = builtOppMaze;
     state.lastOppMazeCode = mazes[oppRole];
-    state.pos = cloneCoord(built.start);
+    state.pos = cloneCoord(builtOppMaze.start);
     state.knownWalls = new Set();
     state.revealOppWalls = false;
     state.reachedGoal = false;
@@ -518,8 +518,8 @@
     const statusEl = $("play-status");
     if (statusEl) {
       statusEl.textContent = state.turnActive
-        ? `両者の迷路が揃いました！ターン ${state.turn}：あなたの番です。`
-        : `両者の迷路が揃いました！ターン ${state.turn}：相手の番です。`;
+        ? `両者の迷路が揃いました！ターン ${state.turn}：あなたの番です（相手迷路 S=${builtOppMaze.start}）。`
+        : `両者の迷路が揃いました！ターン ${state.turn}：相手の番です（相手迷路 S=${builtOppMaze.start}）。`;
     }
     renderPlayBoards();
     showScreen("screen-play");
@@ -779,13 +779,24 @@
       const isGameOver = state.status === "win" || state.status === "lose" || state.status === "draw";
       const shouldReveal = Boolean((state.revealOppWalls || isGameOver) && state.oppMaze);
 
+      // 左：自分が攻略する盤面（相手が設定した start/goal を使用）
+      const oppStart = state.oppMaze ? cloneCoord(state.oppMaze.start) : null;
+      const oppGoal = state.oppMaze ? cloneCoord(state.oppMaze.goal) : null;
+
+      // 右：相手（またはCPU）が攻略する盤面（自分が設定した start/goal を使用）
+      const oppRole = getOpponentRole();
+      const myStart = cloneCoord(state.validatedMeta && state.validatedMeta.start, state.myMaze.start);
+      const myGoal = cloneCoord(state.validatedMeta && state.validatedMeta.goal, state.myMaze.goal);
+
       const titleMine = $("title-board-mine");
       const titleOpp = $("title-board-opp");
       if (titleMine) {
-        titleMine.textContent = shouldReveal ? "自分が攻略中（全壁公開）" : "自分が攻略中";
+        const suffix = oppStart && oppGoal ? ` (S:${oppStart}→G:${oppGoal})` : "";
+        titleMine.textContent = (shouldReveal ? "自分が攻略中（全壁公開）" : "自分が攻略中") + suffix;
       }
       if (titleOpp) {
-        titleOpp.textContent = useCpu ? "CPUが攻略中" : "相手が攻略中";
+        const base = useCpu ? "CPUが攻略中" : "相手が攻略中";
+        titleOpp.textContent = `${base} (S:${myStart}→G:${myGoal})`;
       }
 
       const mineWalls = shouldReveal ? state.oppMaze.wallSet : state.knownWalls;
@@ -793,15 +804,12 @@
 
       renderBoard($("play-board-mine"), {
         wallSet: mineWalls,
-        pos: state.oppMaze ? state.pos : null,
-        goal: state.oppMaze ? state.oppMaze.goal : null,
+        pos: state.oppMaze ? cloneCoord(state.pos, oppStart || [0, 0]) : null,
+        goal: oppGoal,
         tokenText: mineToken,
         showGoal: Boolean(state.oppMaze),
       });
 
-      const oppRole = getOpponentRole();
-      const myStart = cloneCoord(state.validatedMeta && state.validatedMeta.start, state.myMaze.start);
-      const myGoal = cloneCoord(state.validatedMeta && state.validatedMeta.goal, state.myMaze.goal);
       const roomPos =
         state.roomData && state.roomData.positions && oppRole ? state.roomData.positions[oppRole] : null;
 
@@ -814,18 +822,17 @@
       const oppBoardPos = useCpu
         ? state.cpuMaze
           ? state.cpuMoved
-            ? state.cpuPos
+            ? cloneCoord(state.cpuPos, myStart)
             : myStart
           : null
         : Array.isArray(roomPos)
           ? cloneCoord(roomPos, myStart)
           : myStart;
-      const oppBoardGoal = myGoal;
 
       renderBoard($("play-board-opp"), {
         wallSet: oppBoardWalls,
         pos: oppBoardPos,
-        goal: oppBoardGoal,
+        goal: myGoal,
         tokenText: useCpu ? "CPU" : oppRole,
         tokenClass: "cpu",
         showGoal: true,
@@ -841,8 +848,16 @@
     } else {
       const titleMine = $("title-board-mine");
       const titleOpp = $("title-board-opp");
-      if (titleMine) titleMine.textContent = "プレイヤー A の盤面";
-      if (titleOpp) titleOpp.textContent = "プレイヤー B の盤面";
+      if (titleMine) {
+        titleMine.textContent = state.obsMazeA
+          ? `プレイヤー A (S:${state.obsMazeA.start}→G:${state.obsMazeA.goal})`
+          : "プレイヤー A の盤面";
+      }
+      if (titleOpp) {
+        titleOpp.textContent = state.obsMazeB
+          ? `プレイヤー B (S:${state.obsMazeB.start}→G:${state.obsMazeB.goal})`
+          : "プレイヤー B の盤面";
+      }
 
       renderBoard($("play-board-mine"), {
         wallSet: state.obsMazeA ? state.obsMazeA.wallSet : new Set(),
