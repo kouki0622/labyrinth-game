@@ -101,8 +101,16 @@
         </div>
         <div class="actions">
           <button id="btn-go-setup" class="ghost" type="button">迷路作成に戻る</button>
-          <button id="btn-load-hash-opp" class="secondary" type="button">ハッシュから相手迷路を反映</button>
           <button id="btn-surrender" class="ghost danger" type="button">降参する</button>
+        </div>
+      </div>
+
+      <!-- 相手降参・試合終了時の帰還パネル（降参/終了時のみ表示） -->
+      <div id="match-end-panel" class="panel hidden">
+        <div id="match-end-message" class="status-banner">試合が終了しました。</div>
+        <div class="actions">
+          <button id="btn-end-return-room" class="primary" type="button">ルームへ戻る</button>
+          <button id="btn-end-return-title" class="ghost" type="button">タイトルへ戻る</button>
         </div>
       </div>
 
