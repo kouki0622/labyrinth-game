@@ -496,7 +496,6 @@
       return false;
     }
 
-    // 相手が作成した迷路の start/goal を自分の攻略開始位置・ゴールにする
     const builtOppMaze = buildMazeWithMeta(mazes[oppRole], mazesMeta[oppRole] || null);
     state.oppMaze = builtOppMaze;
     state.lastOppMazeCode = mazes[oppRole];
@@ -785,8 +784,18 @@
 
       // 右：相手（またはCPU）が攻略する盤面（自分が設定した start/goal を使用）
       const oppRole = getOpponentRole();
-      const myStart = cloneCoord(state.validatedMeta && state.validatedMeta.start, state.myMaze.start);
-      const myGoal = cloneCoord(state.validatedMeta && state.validatedMeta.goal, state.myMaze.goal);
+      const myMeta =
+        state.roomData && state.roomData.mazesMeta && state.role
+          ? state.roomData.mazesMeta[state.role]
+          : null;
+      const myStart = cloneCoord(
+        myMeta && myMeta.start,
+        cloneCoord(state.validatedMeta && state.validatedMeta.start, state.myMaze.start)
+      );
+      const myGoal = cloneCoord(
+        myMeta && myMeta.goal,
+        cloneCoord(state.validatedMeta && state.validatedMeta.goal, state.myMaze.goal)
+      );
 
       const titleMine = $("title-board-mine");
       const titleOpp = $("title-board-opp");
@@ -810,6 +819,10 @@
         showGoal: Boolean(state.oppMaze),
       });
 
+      const roomMoves = state.roomData && state.roomData.moves ? state.roomData.moves : {};
+      const oppHasMovedInRoom =
+        oppRole &&
+        Object.values(roomMoves).some((turnEntry) => turnEntry && typeof turnEntry === "object" && turnEntry[oppRole]);
       const roomPos =
         state.roomData && state.roomData.positions && oppRole ? state.roomData.positions[oppRole] : null;
 
@@ -825,7 +838,7 @@
             ? cloneCoord(state.cpuPos, myStart)
             : myStart
           : null
-        : Array.isArray(roomPos)
+        : oppHasMovedInRoom && Array.isArray(roomPos)
           ? cloneCoord(roomPos, myStart)
           : myStart;
 
