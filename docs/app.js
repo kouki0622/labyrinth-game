@@ -44,7 +44,7 @@
     disconnectForfeitRef: null,
     roomData: null,
     lastResetAt: null,
-    handledFinishAt: null,
+    handledFinishKey: null,
     pendingFinishData: null,
     opponentSurrendered: false,
     handledOppMoveKey: null,
@@ -167,15 +167,21 @@
     setHidden("match-end-panel", !canReturnByOpponentSurrender);
     const msgEl = $("match-end-message");
     if (canReturnByOpponentSurrender && msgEl) {
-      msgEl.textContent = `${formatFinishText(state.pendingFinishData)} ルームまたはタイトルへ戻れます。`;
+      msgEl.textContent = `${formatFinishText(state.pendingFinishData)} 「ルームへ戻る」または「タイトルへ戻る」を選んでください。`;
     }
   }
 
   function syncNavigationButtons() {
-    const lockTitleForPvpPlayer = isPlayerRole() && !state.opponentSurrendered;
+    const isPvpPlayer = isPlayerRole();
+    const lockTitleForPvpPlayer = isPvpPlayer && !state.opponentSurrendered;
+    const isPvpMatchInProgress =
+      isPvpPlayer &&
+      (state.status === "ongoing" || Boolean(state.oppMaze) || Boolean(state.opponentSurrendered));
+
     setHidden("btn-back-title-setup", lockTitleForPvpPlayer);
     setHidden("btn-back-title-play", lockTitleForPvpPlayer);
-    setHidden("btn-surrender", !isPlayerRole() || state.opponentSurrendered);
+    setHidden("btn-surrender", !isPvpPlayer || state.opponentSurrendered);
+    setHidden("btn-go-setup", isPvpMatchInProgress);
     syncMatchEndPanel();
   }
 
@@ -232,7 +238,7 @@
     state.cpuMoved = false;
   }
 
-  function resetLocalMatchState(keepRole = false) {
+  function resetLocalMatchState(keepRole = false, keepMaze = false) {
     clearCpuState();
     if (!keepRole) {
       state.role = null;
@@ -243,7 +249,7 @@
     state.revealOppWalls = false;
     state.turnActive = false;
     state.reachedGoal = false;
-    state.handledFinishAt = null;
+    state.handledFinishKey = null;
     state.pendingFinishData = null;
     state.opponentSurrendered = false;
     state.handledOppMoveKey = null;
@@ -252,16 +258,18 @@
     state.lastObsMazeB = "";
     state.turn = 0;
     state.status = "idle";
-    state.validatedMazeCode = "";
-    state.validatedMeta = null;
+    if (!keepMaze) {
+      state.validatedMazeCode = "";
+      state.validatedMeta = null;
+      invalidateMazeValidation("BFS: 未検証");
+    }
     state.obsMazeA = null;
     state.obsMazeB = null;
     state.obsPosA = [0, 0];
     state.obsPosB = [0, 0];
     state.obsTurn = 0;
-    invalidateMazeValidation("BFS: 未検証");
     updatePlayProceedButton();
-    syncMatchEndPanel();
+    syncNavigationButtons();
   }
 
   async function releaseCurrentSeat() {
@@ -299,7 +307,7 @@
     }
 
     await releaseCurrentSeat();
-    resetLocalMatchState(false);
+    resetLocalMatchState(false, false);
 
     const statusEl = $("room-status");
     if (statusEl) {
@@ -318,7 +326,7 @@
   async function triggerSurrender(reason = "surrender", skipConfirm = false) {
     if (!isPlayerRole()) {
       await releaseCurrentSeat();
-      resetLocalMatchState(false);
+      resetLocalMatchState(false, false);
       updateModeUi();
       syncNavigationButtons();
       showScreen("screen-title");
@@ -346,7 +354,7 @@
     }
 
     await releaseCurrentSeat();
-    resetLocalMatchState(false);
+    resetLocalMatchState(false, false);
 
     const statusEl = $("room-status");
     if (statusEl) {
@@ -384,7 +392,7 @@
           state.lastResetAt = data.resetAt;
           state.roomData = data;
           disarmDisconnectForfeit();
-          resetLocalMatchState(false);
+          resetLocalMatchState(false, false);
           const status = $("room-status");
           if (status) status.textContent = "部屋が解散・初期化されました。役割を選び直してください。";
           updateModeUi();
@@ -417,7 +425,7 @@
 
     const client = getSyncClient();
     if (!client) {
-      resetLocalMatchState(false);
+      resetLocalMatchState(false, false);
       state.roomCode = "";
       if (statusEl) statusEl.textContent = "未接続";
       updateModeUi();
@@ -431,7 +439,7 @@
       const resetAt = await client.dissolveRoom(state.roomCode || DEFAULT_ROOM_CODE);
       state.lastResetAt = resetAt;
       state.roomCode = DEFAULT_ROOM_CODE;
-      resetLocalMatchState(false);
+      resetLocalMatchState(false, false);
       if (statusEl) statusEl.textContent = "部屋を解散しました。役割を選び直してください。";
       updateModeUi();
       syncNavigationButtons();
@@ -448,10 +456,10 @@
     const winnerRole = data.winner || null;
     const surrenderedBy = data.surrenderedBy || null;
     if (data.reason === "surrender" && surrenderedBy && winnerRole) {
-      return `プレイヤー ${surrenderedBy} が降参！プレイヤー ${winnerRole} の勝利です。`;
+      return `プレイヤー ${surrenderedBy} が降参しました！プレイヤー ${winnerRole} の勝利です。`;
     }
     if (data.reason === "disconnect" && surrenderedBy && winnerRole) {
-      return `プレイヤー ${surrenderedBy} が離脱（降参扱い）！プレイヤー ${winnerRole} の勝利です。`;
+      return `プレイヤー ${surrenderedBy} が離脱（降参扱い）しました！プレイヤー ${winnerRole} の勝利です。`;
     }
     return winnerRole ? `プレイヤー ${winnerRole} のゴールで終了！` : "試合が終了しました。";
   }
@@ -478,38 +486,46 @@
 
     if (data.status === "setup" && Object.keys(mazes).length === 0) {
       const hadMatchState = Boolean(
-        state.oppMaze || state.obsMazeA || state.obsMazeB || state.handledOppMoveKey || state.handledFinishAt
+        state.oppMaze ||
+          state.obsMazeA ||
+          state.obsMazeB ||
+          state.handledOppMoveKey ||
+          state.handledFinishKey ||
+          state.opponentSurrendered
       );
       if (hadMatchState) {
-        resetLocalMatchState(true);
+        resetLocalMatchState(true, false);
         const statusEl = $("play-status");
         if (statusEl) statusEl.textContent = "次の試合の準備中です。迷路を確定してください。";
       }
     }
 
-    if (data.status === "finished" && data.finishedAt && data.finishedAt !== state.handledFinishAt) {
-      state.handledFinishAt = data.finishedAt;
-      state.pendingFinishData = { ...data };
-      disarmDisconnectForfeit();
+    if (data.status === "finished") {
+      const finishKey = `${data.finishedAt || "no-ts"}:${data.winner || ""}:${data.reason || ""}:${data.surrenderedBy || ""}`;
+      if (finishKey !== state.handledFinishKey) {
+        state.handledFinishKey = finishKey;
+        state.pendingFinishData = { ...data };
+        disarmDisconnectForfeit();
 
-      const winnerRole = data.winner || null;
-      const finishText = formatFinishText(data);
-      const isMyWin = Boolean(winnerRole && state.role === winnerRole);
-      const isSurrenderFinish = data.reason === "surrender" || data.reason === "disconnect";
+        const winnerRole = data.winner || null;
+        const finishText = formatFinishText(data);
+        const isMyWin = Boolean(winnerRole && state.role === winnerRole);
+        const isSurrenderFinish = data.reason === "surrender" || data.reason === "disconnect";
 
-      state.status = isMyWin ? "win" : "lose";
-      state.revealOppWalls = true;
-      state.turnActive = false;
-      state.opponentSurrendered = Boolean(isSurrenderFinish && isMyWin);
+        state.status = isMyWin ? "win" : "lose";
+        state.revealOppWalls = true;
+        state.turnActive = false;
+        state.opponentSurrendered = Boolean(isSurrenderFinish && (isMyWin || isObserverRole()));
 
-      syncNavigationButtons();
-      renderPlayBoards();
+        syncNavigationButtons();
+        renderPlayBoards();
 
-      const playStatus = $("play-status");
-      if (playStatus) {
-        playStatus.textContent = state.opponentSurrendered
-          ? `${finishText} 上のパネルから「ルームへ戻る」または「タイトルへ戻る」を選んでください。`
-          : `${finishText} 「ルームへ戻る」または「タイトルへ戻る」を選んでください。`;
+        const playStatus = $("play-status");
+        if (playStatus) {
+          playStatus.textContent = state.opponentSurrendered
+            ? `${finishText} 画面上部のパネルから「ルームへ戻る」または「タイトルへ戻る」を選んでください。`
+            : `${finishText} 「ルームへ戻る」または「タイトルへ戻る」を選んでください。`;
+        }
       }
       return;
     }
@@ -535,6 +551,7 @@
           state.turn = data.turn || 1;
           state.turnActive = state.role === "A";
           state.status = "ongoing";
+          syncNavigationButtons();
           const statusEl = $("play-status");
           if (statusEl) {
             statusEl.textContent =
@@ -757,29 +774,28 @@
       });
 
       const oppRole = getOpponentRole();
-      const roomMeta = (state.roomData && state.roomData.mazesMeta && state.roomData.mazesMeta[oppRole]) || null;
-      const myStart = cloneCoord(state.myMaze.start);
-      const myGoal = cloneCoord(state.myMaze.goal);
+      const myStart = cloneCoord(state.validatedMeta && state.validatedMeta.start, state.myMaze.start);
+      const myGoal = cloneCoord(state.validatedMeta && state.validatedMeta.goal, state.myMaze.goal);
 
       const oppBoardWalls = useCpu
         ? state.cpuMaze
           ? state.cpuMaze.wallSet
           : new Set()
         : state.myMaze.wallSet;
+
+      // 自分が設定したスタート・ゴールを最優先で反映（古い roomData.positions で [0, 0] に戻さない）
       const oppBoardPos = useCpu
         ? state.cpuMaze
           ? state.cpuMoved
             ? state.cpuPos
-            : cloneCoord(state.cpuMaze.start, myStart)
+            : myStart
           : null
-        : Array.isArray(state.roomData && state.roomData.positions && state.roomData.positions[oppRole])
-          ? cloneCoord(state.roomData.positions[oppRole], cloneCoord(roomMeta && roomMeta.start, myStart))
-          : cloneCoord(roomMeta && roomMeta.start, myStart);
+        : myStart;
       const oppBoardGoal = useCpu
         ? state.cpuMaze
-          ? cloneCoord(state.cpuMaze.goal, myGoal)
+          ? myGoal
           : myGoal
-        : cloneCoord(roomMeta && roomMeta.goal, myGoal);
+        : myGoal;
 
       renderBoard($("play-board-opp"), {
         wallSet: oppBoardWalls,
@@ -1151,7 +1167,7 @@
             goal: [...goal],
           });
         }
-        await client.updatePosition(state.roomCode, state.role, [...start], state.turn || 1);
+        await client.updatePosition(state.roomCode, state.role, [...start], 1);
         if (errs) {
           errs.textContent = `検証OK！S(${start[0]},${start[1]}) → G(${goal[0]},${goal[1]}) を送信しました。`;
         }
@@ -1281,6 +1297,7 @@
           state.revealOppWalls = true;
           state.turnActive = false;
           await disarmDisconnectForfeit();
+          syncNavigationButtons();
           const statusEl = $("play-status");
           if (statusEl) statusEl.textContent = `プレイヤー ${state.role} の勝利！`;
           renderPlayBoards();
