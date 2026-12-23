@@ -793,6 +793,20 @@
     renderPlayBoards();
   }
 
+  function getDeltaForDir(dir) {
+    if (dir === "U") return [-1, 0];
+    if (dir === "D") return [1, 0];
+    if (dir === "L") return [0, -1];
+    if (dir === "R") return [0, 1];
+    return [0, 0];
+  }
+
+  function isOutsideGrid(pos) {
+    if (!Array.isArray(pos) || pos.length < 2) return true;
+    const [r, c] = pos;
+    return r < 0 || r >= E.GRID_SIZE || c < 0 || c >= E.GRID_SIZE;
+  }
+
   function onClick(id, handler) {
     const el = $(id);
     if (el) el.addEventListener("click", handler);
@@ -1017,9 +1031,16 @@
       if (!E || !state.oppMaze || state.status !== "ongoing" || !state.turnActive) return;
 
       const dir = btn.dataset.dir;
+      const [dr, dc] = getDeltaForDir(dir);
+      const candidatePos = [state.pos[0] + dr, state.pos[1] + dc];
+
+      // 外周（外壁）にぶつかった場合は何もせず、ターンも消費しない
+      if (isOutsideGrid(candidatePos)) {
+        return;
+      }
+
       const res = E.stepOneCell(state.pos, state.oppMaze, dir, state.knownWalls);
 
-      // 外周の境界にぶつかった場合は何もせず、ターンも消費しない
       if (res.hitBoundary) {
         return;
       }
