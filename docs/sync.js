@@ -48,6 +48,11 @@
         }
       },
 
+      async fetchRoomSnapshot(code) {
+        const snap = await roomRef(code).get();
+        return snap.exists() ? snap.val() : null;
+      },
+
       async dissolveRoom(code) {
         const ref = roomRef(code);
         const resetAt = Date.now();
