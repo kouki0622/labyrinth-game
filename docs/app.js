@@ -2,6 +2,7 @@
   const E = window.LabyrinthEngine;
   const S = window.LabyrinthSync;
   const DEFAULT_ROOM_CODE = "MAIN";
+  const AUTO_DISSOLVE_AFTER_FINISH_MS = 10 * 60 * 1000;
 
   function getClientId() {
     const key = "labyrinth_client_id";
@@ -43,6 +44,8 @@
     syncClient: null,
     unsubscribeRoom: null,
     disconnectForfeitRef: null,
+    autoDissolveTimer: null,
+    autoDissolveKey: null,
     roomData: null,
     lastResetAt: null,
     handledFinishKey: null,
@@ -196,6 +199,76 @@
     }
   }
 
+  function clearAutoDissolveTimer() {
+    if (state.autoDissolveTimer) {
+      clearTimeout(state.autoDissolveTimer);
+      state.autoDissolveTimer = null;
+    }
+    state.autoDissolveKey = null;
+  }
+
+  function shouldScheduleAutoDissolve(data) {
+    if (state.gameMode !== "pvp" || !state.roomCode) return false;
+    const winner = data && data.winner ? data.winner : null;
+    if (winner && state.role) {
+      return state.role === winner;
+    }
+    return state.role === "A";
+  }
+
+  function scheduleAutoDissolveAfterFinish(data, finishKey, fallbackFinishedAtMs = null) {
+    if (!shouldScheduleAutoDissolve(data)) return;
+    if (state.autoDissolveKey === finishKey && state.autoDissolveTimer) return;
+
+    clearAutoDissolveTimer();
+
+    const rawFinishedAt = data && data.finishedAt ? Number(data.finishedAt) : NaN;
+    const finishedAtMs = Number.isFinite(rawFinishedAt) && rawFinishedAt > 0
+      ? rawFinishedAt
+      : (fallbackFinishedAtMs || Date.now());
+    const elapsedMs = Math.max(0, Date.now() - finishedAtMs);
+    const remainingMs = Math.max(0, AUTO_DISSOLVE_AFTER_FINISH_MS - elapsedMs);
+
+    const targetRoomCode = state.roomCode || DEFAULT_ROOM_CODE;
+    state.autoDissolveKey = finishKey;
+
+    const runDissolve = async () => {
+      clearAutoDissolveTimer();
+      if (state.gameMode !== "pvp") return;
+      const currentRoom = state.roomData;
+      if (currentRoom && currentRoom.status !== "finished") return;
+
+      const client = getSyncClient();
+      if (!client || typeof client.dissolveRoom !== "function") return;
+
+      state.isExitingIntentional = true;
+      await disarmDisconnectForfeit();
+      try {
+        const resetAt = await client.dissolveRoom(targetRoomCode);
+        state.lastResetAt = resetAt;
+        state.roomCode = targetRoomCode;
+        resetLocalMatchState(false, false);
+        const statusEl = $("room-status");
+        if (statusEl) {
+          statusEl.textContent = "試合終了から10分が経過したため部屋を自動解散しました。";
+        }
+        updateModeUi();
+        syncNavigationButtons();
+        showScreen("screen-title");
+      } catch (_) {
+        // 無視
+      } finally {
+        state.isExitingIntentional = false;
+      }
+    };
+
+    if (remainingMs === 0) {
+      runDissolve();
+    } else {
+      state.autoDissolveTimer = setTimeout(runDissolve, remainingMs);
+    }
+  }
+
   async function disarmDisconnectForfeit() {
     const client = getSyncClient();
     if (client && typeof client.cancelDisconnectForfeit === "function" && state.disconnectForfeitRef) {
@@ -238,6 +311,7 @@
 
   function resetLocalMatchState(keepRole = false, keepMaze = false) {
     clearCpuState();
+    clearAutoDissolveTimer();
     if (!keepRole) {
       state.role = null;
     }
@@ -289,11 +363,7 @@
     const winnerRole = finishData && finishData.winner ? finishData.winner : null;
 
     state.isExitingIntentional = true;
-    state.gameMode = "pvp";
-    document.querySelectorAll(".mode-tab").forEach((t) => {
-      t.classList.toggle("active", t.dataset.gameMode === "pvp");
-    });
-
+    clearAutoDissolveTimer();
     await disarmDisconnectForfeit();
 
     const client = getSyncClient();
@@ -307,6 +377,10 @@
 
     await releaseCurrentSeat();
     resetLocalMatchState(false, false);
+    state.gameMode = "pvp";
+    document.querySelectorAll(".mode-tab").forEach((t) => {
+      t.classList.toggle("active", t.dataset.gameMode === "pvp");
+    });
 
     const statusEl = $("room-status");
     if (statusEl) {
@@ -342,6 +416,7 @@
     const client = getSyncClient();
 
     state.isExitingIntentional = true;
+    clearAutoDissolveTimer();
     await disarmDisconnectForfeit();
 
     if (client && state.roomCode && winnerRole) {
@@ -390,6 +465,7 @@
         if (data.resetAt && state.lastResetAt && data.resetAt !== state.lastResetAt) {
           state.lastResetAt = data.resetAt;
           state.roomData = data;
+          clearAutoDissolveTimer();
           disarmDisconnectForfeit();
           resetLocalMatchState(false, false);
           const status = $("room-status");
@@ -420,6 +496,7 @@
     if (!ok) return;
 
     state.isExitingIntentional = true;
+    clearAutoDissolveTimer();
     await disarmDisconnectForfeit();
 
     const client = getSyncClient();
@@ -447,6 +524,34 @@
       if (statusEl) statusEl.textContent = `解散エラー: ${err.message}`;
     } finally {
       state.isExitingIntentional = false;
+    }
+  }
+
+  async function refreshCurrentScreen() {
+    if (state.gameMode === "pvp" && state.roomCode) {
+      const client = getSyncClient();
+      if (client && typeof client.fetchRoomSnapshot === "function") {
+        try {
+          const latest = await client.fetchRoomSnapshot(state.roomCode);
+          if (latest) {
+            state.roomData = latest;
+            updateSeatButtons(latest.seats);
+            applyRoomSnapshot(latest);
+          }
+        } catch (_) {
+          // 無視
+        }
+      }
+      if (state.waitingForOpponent) {
+        enterWaitOpponentScreen();
+      }
+    }
+
+    const activeScreen = document.querySelector(".screen.active");
+    if (activeScreen && activeScreen.id === "screen-setup") {
+      renderSetupBoard();
+    } else if (activeScreen && activeScreen.id === "screen-play") {
+      renderPlayBoards();
     }
   }
 
@@ -535,6 +640,7 @@
     const moves = data.moves || {};
 
     if (data.status === "setup" && Object.keys(mazes).length === 0) {
+      clearAutoDissolveTimer();
       const hadMatchState = Boolean(
         state.oppMaze ||
           state.obsMazeA ||
@@ -552,6 +658,8 @@
 
     if (data.status === "finished") {
       const finishKey = `${data.finishedAt || "no-ts"}:${data.winner || ""}:${data.reason || ""}:${data.surrenderedBy || ""}`;
+      scheduleAutoDissolveAfterFinish(data, finishKey);
+
       if (finishKey !== state.handledFinishKey) {
         state.handledFinishKey = finishKey;
         state.pendingFinishData = { ...data };
@@ -1081,6 +1189,10 @@
     dissolveCurrentRoom();
   });
 
+  onClick("btn-refresh-boards", () => {
+    refreshCurrentScreen();
+  });
+
   onClick("btn-surrender", () => {
     triggerSurrender("surrender", false);
   });
@@ -1358,6 +1470,7 @@
         if (state.gameMode === "cpu" && state.cpuMode) {
           runCpuTurnStepByStep();
         } else {
+          const finishedAtMs = Date.now();
           state.status = "win";
           state.revealOppWalls = true;
           state.turnActive = false;
@@ -1375,6 +1488,11 @@
               // 無視
             }
           }
+          scheduleAutoDissolveAfterFinish(
+            { winner: state.role, finishedAt: finishedAtMs },
+            `${finishedAtMs}:${state.role}:goal:`,
+            finishedAtMs
+          );
         }
       } else {
         renderPlayBoards();
@@ -1420,6 +1538,7 @@
 
   window.addEventListener("pagehide", () => {
     clearCpuAnimTimer();
+    clearAutoDissolveTimer();
     if (state.isExitingIntentional || state.opponentSurrendered) return;
     if (isPlayerRole()) {
       const loserRole = state.role;
