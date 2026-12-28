@@ -110,12 +110,12 @@
         return roomRef(code).child(`readyForPlay/${role}`).set(Boolean(ready));
       },
 
-      updatePosition(code, role, pos, turn) {
+      updatePosition(code, role, pos) {
         return roomRef(code).update({
           [`positions/${role}`]: pos,
-          turn,
         });
       },
+
 
       submitMove(code, turn, role, movePayload) {
         return roomRef(code).child(`moves/${turn}/${role}`).set(movePayload);

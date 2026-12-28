@@ -528,6 +528,11 @@
   }
 
   async function refreshCurrentScreen() {
+    const statusEl = $("play-status");
+    const prevTurn = state.turn;
+    const prevTurnActive = state.turnActive;
+    let recoveredTurn = false;
+
     if (state.gameMode === "pvp" && state.roomCode) {
       const client = getSyncClient();
       if (client && typeof client.fetchRoomSnapshot === "function") {
@@ -537,6 +542,27 @@
             state.roomData = latest;
             updateSeatButtons(latest.seats);
             applyRoomSnapshot(latest);
+
+            const oppRole = getOpponentRole();
+            const moves = latest.moves || {};
+            if (oppRole && state.status === "ongoing" && !state.turnActive) {
+              const turnEntries = Object.entries(moves)
+                .map(([t, entry]) => [Number(t), entry])
+                .filter(([t, entry]) => Number.isFinite(t) && entry && typeof entry === "object")
+                .sort((a, b) => a[0] - b[0]);
+
+              for (const [moveTurn, entry] of turnEntries) {
+                const oppMove = entry[oppRole];
+                if (!oppMove || !oppMove.hit) continue;
+                const moveKey = `${moveTurn}:${oppRole}:${oppMove.dir}:${oppMove.pos ? oppMove.pos.join(",") : ""}`;
+                if (moveKey !== state.handledOppMoveKey) {
+                  state.handledOppMoveKey = moveKey;
+                  state.turn = Math.max(state.turn || 1, moveTurn + 1);
+                  state.turnActive = true;
+                  recoveredTurn = true;
+                }
+              }
+            }
           }
         } catch (_) {
           // 無視
@@ -552,6 +578,15 @@
       renderSetupBoard();
     } else if (activeScreen && activeScreen.id === "screen-play") {
       renderPlayBoards();
+      if (statusEl) {
+        if (recoveredTurn) {
+          statusEl.textContent = `更新で相手（${getOpponentRole()}）の壁衝突を反映しました！ターン ${state.turn}：あなたの番です。`;
+        } else if (state.turn !== prevTurn || state.turnActive !== prevTurnActive) {
+          statusEl.textContent = state.turnActive
+            ? `最新状態に更新しました。ターン ${state.turn}：あなたの番です。`
+            : `最新状態に更新しました。ターン ${state.turn}：相手の番を待っています。`;
+        }
+      }
     }
   }
 
@@ -699,22 +734,31 @@
     }
 
     if (oppRole && state.status === "ongoing") {
-      const currentTurn = Number(data.turn || state.turn || 1);
-      const turnMoves = moves[currentTurn] || moves[String(currentTurn)] || {};
-      const oppMove = turnMoves[oppRole];
-      if (oppMove && oppMove.hit) {
-        const moveKey = `${currentTurn}:${oppRole}:${oppMove.dir}:${oppMove.pos ? oppMove.pos.join(",") : ""}`;
+      const turnEntries = Object.entries(moves)
+        .map(([t, entry]) => [Number(t), entry])
+        .filter(([t, entry]) => Number.isFinite(t) && entry && typeof entry === "object")
+        .sort((a, b) => a[0] - b[0]);
+
+      let pickedNewHit = false;
+      for (const [moveTurn, entry] of turnEntries) {
+        const oppMove = entry[oppRole];
+        if (!oppMove || !oppMove.hit) continue;
+        const moveKey = `${moveTurn}:${oppRole}:${oppMove.dir}:${oppMove.pos ? oppMove.pos.join(",") : ""}`;
         if (moveKey !== state.handledOppMoveKey) {
           state.handledOppMoveKey = moveKey;
-          state.turn = currentTurn + 1;
+          state.turn = Math.max(state.turn || 1, moveTurn + 1);
           state.turnActive = true;
-          const statusEl = $("play-status");
-          if (statusEl) {
-            statusEl.textContent = `相手（${oppRole}）が壁に衝突！ターン ${state.turn}：あなたの番です。`;
-          }
+          pickedNewHit = true;
         }
-      } else if (data.turn && data.turn !== state.turn) {
-        state.turn = data.turn;
+      }
+
+      if (pickedNewHit) {
+        const statusEl = $("play-status");
+        if (statusEl) {
+          statusEl.textContent = `相手（${oppRole}）が壁に衝突！ターン ${state.turn}：あなたの番です。`;
+        }
+      } else if (data.turn && Number(data.turn) > Number(state.turn || 0)) {
+        state.turn = Number(data.turn);
       }
     }
 
@@ -1344,7 +1388,7 @@
             goal: [...goal],
           });
         }
-        await client.updatePosition(state.roomCode, state.role, [...start], 1);
+        await client.updatePosition(state.roomCode, state.role, [...start]);
         if (errs) {
           errs.textContent = `検証OK！S(${start[0]},${start[1]}) → G(${goal[0]},${goal[1]}) を送信しました。`;
         }
@@ -1458,7 +1502,7 @@
         const client = getSyncClient();
         if (client && state.roomCode && isPlayerRole()) {
           try {
-            await client.updatePosition(state.roomCode, state.role, state.pos, state.turn);
+            await client.updatePosition(state.roomCode, state.role, state.pos);
           } catch (_) {
             // 無視
           }
