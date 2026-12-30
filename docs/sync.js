@@ -116,9 +116,15 @@
         });
       },
 
-
       submitMove(code, turn, role, movePayload) {
         return roomRef(code).child(`moves/${turn}/${role}`).set(movePayload);
+      },
+
+      async advanceTurnAfterHit(code, turn, role, movePayload) {
+        const nextTurn = Number(turn) + 1;
+        await roomRef(code).child(`moves/${turn}/${role}`).set(movePayload);
+        await roomRef(code).update({ turn: nextTurn });
+        return nextTurn;
       },
 
       finishMatch(code, winnerRole, positions, turn) {
