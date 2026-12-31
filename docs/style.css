@@ -244,10 +244,10 @@ button.active-toggle {
 }
 
 #setup-board.board {
-  grid-template-columns: repeat(6, 36px);
-  grid-template-rows: repeat(6, 36px);
-  width: 222px;
-  height: 222px;
+  grid-template-columns: repeat(6, 44px);
+  grid-template-rows: repeat(6, 44px);
+  width: 270px;
+  height: 270px;
 }
 
 .cell {
@@ -380,9 +380,9 @@ button.active-toggle {
   }
 
   #setup-board.board {
-    grid-template-columns: repeat(6, 30px);
-    grid-template-rows: repeat(6, 30px);
-    width: 186px;
-    height: 186px;
+    grid-template-columns: repeat(6, 38px);
+    grid-template-rows: repeat(6, 38px);
+    width: 234px;
+    height: 234px;
   }
 }
