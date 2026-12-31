@@ -26,19 +26,13 @@ body {
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
   background-color: var(--bg-base);
-  position: relative;
-}
-
-/* 背景画像：白×緑の明るさを保ちつつ、主張をしっかり出す */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background:
+  background-image:
     linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(232, 246, 236, 0.44) 100%),
-    url("./assets/bg-forest.png") center / cover no-repeat;
-  filter: saturate(1.12) contrast(1.04);
+    url("./assets/bg.png");
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
 }
 
 .app {
@@ -236,9 +230,10 @@ button.active-toggle {
 
 .board {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  width: 100%;
-  aspect-ratio: 1 / 1;
+  grid-template-columns: repeat(6, 52px);
+  grid-template-rows: repeat(6, 52px);
+  width: fit-content;
+  margin: 0 auto;
   background: #ffffff;
   border: 3px solid var(--wall);
   border-radius: 10px;
@@ -295,20 +290,22 @@ button.active-toggle {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.68rem;
-  font-weight: 800;
-  color: #ffffff;
+  font-size: 0;
+  color: transparent;
   background-size: cover;
   background-position: center;
+  background-repeat: no-repeat;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
 }
 
 .token-kaba {
-  background: linear-gradient(145deg, #3c915d, #235d3a);
+  background-color: #3c915d;
+  background-image: url("./assets/kaba.png");
 }
 
 .token-ahiru {
-  background: linear-gradient(145deg, #e5b242, #b87e16);
+  background-color: #e5b242;
+  background-image: url("./assets/ahiru.png");
 }
 
 .dpad-wrap {
@@ -358,5 +355,10 @@ button.active-toggle {
 @media (max-width: 700px) {
   .dual-boards {
     grid-template-columns: 1fr;
+  }
+
+  .board {
+    grid-template-columns: repeat(6, 44px);
+    grid-template-rows: repeat(6, 44px);
   }
 }
