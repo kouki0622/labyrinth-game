@@ -22,6 +22,10 @@
     return Number.isInteger(r) && Number.isInteger(c) ? [r, c] : [...fallback];
   }
 
+  function sameCoord(a, b) {
+    return Array.isArray(a) && Array.isArray(b) && a[0] === b[0] && a[1] === b[1];
+  }
+
   function toWallSet(walls) {
     if (!walls) return new Set();
     return walls instanceof Set ? walls : new Set(walls);
@@ -86,11 +90,33 @@
   const isPlayer = (role = state.role) => state.gameMode === "pvp" && (role === "A" || role === "B");
   const getOpponentRole = (role = state.role) => (role === "A" ? "B" : role === "B" ? "A" : null);
 
+  function get authoritativeTurn() {
+    if (state.gameMode !== "pvp") return Number(state.turn || 1);
+    const dbTurn = state.roomData && Number.isFinite(Number(state.roomData.turn)) ? Number(state.roomData.turn) : null;
+    if (dbTurn !== null) return dbTurn;
+    return Number(state.turn || 1);
+  }
+
   function isMyTurn() {
     if (state.status !== "ongoing" || state.isSendingMove) return false;
     if (state.gameMode === "cpu") return state.cpuMode && !state.cpuAnimating && state.cpuTurnActive;
     if (!isPlayer()) return false;
-    return getTurnOwner(state.turn || 1) === state.role;
+    if (state.roomData && state.roomData.status && state.roomData.status !== "ongoing" && state.roomData.status !== "setup") {
+      return false;
+    }
+    const currentTurn = authoritativeTurn;
+    if (state.turn && Number(state.turn) !== currentTurn) return false;
+    return getTurnOwner(currentTurn) === state.role;
+  }
+
+  function hasOpponentMoved(oppRole, oppStart) {
+    const data = state.roomData;
+    if (!data || !oppRole) return false;
+    const moves = data.moves || {};
+    const movedInMoves = Object.values(moves).some((byTurn) => byTurn && Boolean(byTurn[oppRole]));
+    if (movedInMoves) return true;
+    const roomPos = data.positions && data.positions[oppRole];
+    return Array.isArray(roomPos) && !sameCoord(roomPos, oppStart) && !sameCoord(roomPos, [0, 0]);
   }
 
   function setHidden(id, hidden) {
@@ -484,9 +510,18 @@
     });
 
     const roomPos = state.roomData && state.roomData.positions && oppRole ? state.roomData.positions[oppRole] : null;
+    const oppMoved = hasOpponentMoved(oppRole, myStart);
+    const oppDisplayPos = state.cpuMode
+      ? state.cpuMoved
+        ? state.cpuPos
+        : myStart
+      : oppMoved && Array.isArray(roomPos)
+        ? cloneCoord(roomPos, myStart)
+        : myStart;
+
     renderBoard($("play-board-opp"), {
       wallSet: state.cpuMode && state.cpuMaze ? state.cpuMaze.wallSet : state.myMaze.wallSet,
-      pos: state.cpuMode ? (state.cpuMoved ? state.cpuPos : myStart) : Array.isArray(roomPos) ? cloneCoord(roomPos, myStart) : myStart,
+      pos: oppDisplayPos,
       goal: myGoal,
       tokenText: state.cpuMode ? "CPU" : oppRole,
       tokenClass: "cpu",
@@ -511,7 +546,7 @@
 
     if ($("play-header")) {
       const label = state.gameMode === "cpu" ? "CPU" : `PVP / ${state.role || "-"}`;
-      $("play-header").textContent = `[${label}] ターン ${state.turn}`;
+      $("play-header").textContent = `[${label}] ターン ${authoritativeTurn}`;
     }
   }
 
@@ -861,6 +896,23 @@
 
       state.isSendingMove = true;
       try {
+        if (state.gameMode === "pvp") {
+          const client = getSyncClient();
+          if (client && state.roomCode && typeof client.fetchRoomSnapshot === "function") {
+            const latest = await client.fetchRoomSnapshot(state.roomCode);
+            if (latest) {
+              state.roomData = latest;
+              const latestTurn = Number(latest.turn || 1);
+              if (latest.status !== "ongoing" || getTurnOwner(latestTurn) !== state.role) {
+                state.turn = latestTurn;
+                renderPlayBoards();
+                return;
+              }
+              state.turn = latestTurn;
+            }
+          }
+        }
+
         if (step.hitWall) {
           if (state.cpuMode) {
             runCpuTurn();
