@@ -7,10 +7,15 @@
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
+  <audio id="bgm-audio" src="./assets/bgm.m4a" loop preload="auto"></audio>
+
   <main class="app">
     <!-- タイトル画面 -->
     <section id="screen-title" class="screen active">
-      <h1>Labyrinth 6×6</h1>
+      <header class="bar">
+        <h1>Labyrinth 6×6</h1>
+        <button id="btn-toggle-bgm" class="ghost" type="button">BGM: OFF</button>
+      </header>
       <p class="lead">モードを選んでください（CPU戦は1人用 / 対人戦はルームで同期）</p>
 
       <div class="mode-switch" role="tablist" aria-label="ゲームモード">

@@ -35,6 +35,12 @@
     return Number(turn) % 2 === 0 ? "B" : "A";
   }
 
+  function getTokenSpriteClass(tokenText) {
+    if (tokenText === "YOU" || tokenText === "A") return "token-kaba";
+    if (tokenText === "CPU" || tokenText === "B") return "token-ahiru";
+    return "";
+  }
+
   const state = {
     gameMode: "cpu", // "cpu" | "pvp"
     role: null, // "A" | "B" | "OBS"
@@ -57,6 +63,7 @@
     isExitingIntentional: false,
     isSendingMove: false,
     waitingForOpponent: false,
+    bgmEnabled: false,
 
     // 進行状態（PvPは DB の turn を唯一の真実とする）
     status: "idle", // "idle" | "ongoing" | "win" | "lose" | "draw"
@@ -90,7 +97,7 @@
   const isPlayer = (role = state.role) => state.gameMode === "pvp" && (role === "A" || role === "B");
   const getOpponentRole = (role = state.role) => (role === "A" ? "B" : role === "B" ? "A" : null);
 
-  function get authoritativeTurn() {
+  function getAuthoritativeTurn() {
     if (state.gameMode !== "pvp") return Number(state.turn || 1);
     const dbTurn = state.roomData && Number.isFinite(Number(state.roomData.turn)) ? Number(state.roomData.turn) : null;
     if (dbTurn !== null) return dbTurn;
@@ -104,7 +111,7 @@
     if (state.roomData && state.roomData.status && state.roomData.status !== "ongoing" && state.roomData.status !== "setup") {
       return false;
     }
-    const currentTurn = authoritativeTurn;
+    const currentTurn = getAuthoritativeTurn();
     if (state.turn && Number(state.turn) !== currentTurn) return false;
     return getTurnOwner(currentTurn) === state.role;
   }
@@ -128,6 +135,30 @@
     document.querySelectorAll(".screen").forEach((el) => el.classList.remove("active"));
     const el = $(id);
     if (el) el.classList.add("active");
+  }
+
+  function syncBgmButton() {
+    const btn = $("btn-toggle-bgm");
+    if (!btn) return;
+    btn.textContent = state.bgmEnabled ? "BGM: ON" : "BGM: OFF";
+    btn.classList.toggle("active-toggle", state.bgmEnabled);
+  }
+
+  async function toggleBgm() {
+    const audio = $("bgm-audio");
+    if (!audio) return;
+    if (!state.bgmEnabled) {
+      try {
+        await audio.play();
+        state.bgmEnabled = true;
+      } catch (_) {
+        state.bgmEnabled = false;
+      }
+    } else {
+      audio.pause();
+      state.bgmEnabled = false;
+    }
+    syncBgmButton();
   }
 
   function getSyncClient() {
@@ -457,7 +488,8 @@
         }
         if (pos && pos[0] === r && pos[1] === c) {
           const token = document.createElement("div");
-          token.className = `token ${tokenClass}`.trim();
+          const spriteClass = getTokenSpriteClass(tokenText);
+          token.className = `token ${tokenClass} ${spriteClass}`.trim();
           token.textContent = tokenText || "";
           cell.appendChild(token);
         }
@@ -546,7 +578,7 @@
 
     if ($("play-header")) {
       const label = state.gameMode === "cpu" ? "CPU" : `PVP / ${state.role || "-"}`;
-      $("play-header").textContent = `[${label}] ターン ${authoritativeTurn}`;
+      $("play-header").textContent = `[${label}] ターン ${getAuthoritativeTurn()}`;
     }
   }
 
@@ -684,6 +716,8 @@
 
   // イベント登録
   const onClick = (id, fn) => $(id) && $(id).addEventListener("click", fn);
+
+  onClick("btn-toggle-bgm", toggleBgm);
 
   onClick("btn-cpu-setup", () => {
     resetLocalState(false, true);
@@ -985,6 +1019,7 @@
   });
 
   window.LabyrinthApp = { loadMazeFromHash: (h = location.hash) => E.decodeMaze((h.match(/maze=([A-Za-z0-9_-]+)/) || [])[1]) };
+  syncBgmButton();
   updatePlayProceedButton();
   updateModeUi();
   syncNavigationButtons();
