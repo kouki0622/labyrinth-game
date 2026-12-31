@@ -189,6 +189,7 @@ button.active-toggle {
 
 .board-card {
   min-width: 0;
+  overflow: hidden;
   background: var(--surface);
   border: 2px solid var(--line);
   border-radius: 14px;
@@ -210,6 +211,7 @@ button.active-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   margin-bottom: 8px;
 }
 
@@ -227,15 +229,16 @@ button.active-toggle {
   color: var(--green-dark);
   border: 1px solid var(--line);
   font-weight: 700;
+  flex-shrink: 0;
 }
 
 .board {
   display: grid;
-  grid-template-columns: repeat(6, 44px);
-  grid-template-rows: repeat(6, 44px);
-  width: 270px;
-  height: 270px;
-  flex: 0 0 auto;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: repeat(6, minmax(0, 1fr));
+  width: 100%;
+  max-width: 340px;
+  aspect-ratio: 1 / 1;
   margin: 0 auto;
   background: #ffffff;
   border: 3px solid var(--wall);
@@ -244,10 +247,7 @@ button.active-toggle {
 }
 
 #setup-board.board {
-  grid-template-columns: repeat(6, 44px);
-  grid-template-rows: repeat(6, 44px);
-  width: 270px;
-  height: 270px;
+  max-width: 420px;
 }
 
 .cell {
@@ -368,21 +368,42 @@ button.active-toggle {
 }
 
 @media (max-width: 700px) {
+  .app {
+    padding: 12px 8px 28px;
+  }
+
   .dual-boards {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .board-card {
+    padding: 6px;
+    border-radius: 10px;
+  }
+
+  .board-header {
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+
+  .board-title {
+    font-size: 0.76rem;
+  }
+
+  .turn-badge {
+    font-size: 0.66rem;
+    padding: 2px 6px;
   }
 
   .board {
-    grid-template-columns: repeat(6, 36px);
-    grid-template-rows: repeat(6, 36px);
-    width: 222px;
-    height: 222px;
+    max-width: none;
+    border-width: 2px;
   }
 
   #setup-board.board {
-    grid-template-columns: repeat(6, 30px);
-    grid-template-rows: repeat(6, 30px);
-    width: 186px;
-    height: 186px;
+    width: min(92vw, 360px);
+    max-width: none;
+    border-width: 3px;
   }
 }
