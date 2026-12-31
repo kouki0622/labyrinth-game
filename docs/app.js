@@ -36,7 +36,7 @@
   }
 
   function getTokenSpriteClass(tokenText) {
-    if (tokenText === "YOU" || tokenText === "A") return "token-kaba";
+    if (tokenText === "YOU" || tokenText === "A" || tokenText === "S") return "token-kaba";
     if (tokenText === "CPU" || tokenText === "B") return "token-ahiru";
     return "";
   }
@@ -321,13 +321,14 @@
   }
 
   function syncNavigationButtons() {
-    const locked = isPlayer() && !state.opponentSurrendered;
-    setHidden("btn-back-title-setup", locked);
+    const isFinished = state.status === "win" || state.status === "lose" || state.status === "draw";
+    const locked = isPlayer() && state.status === "ongoing" && !state.opponentSurrendered;
+    setHidden("btn-back-title-setup", isPlayer() && !state.opponentSurrendered);
     setHidden("btn-back-title-play", locked);
-    setHidden("btn-surrender", !isPlayer() || state.opponentSurrendered);
+    setHidden("btn-surrender", !isPlayer() || isFinished || state.opponentSurrendered);
     setHidden("btn-go-setup", isPlayer());
 
-    const showEnd = state.gameMode === "pvp" && Boolean(state.opponentSurrendered && state.pendingFinishData);
+    const showEnd = state.gameMode === "pvp" && Boolean(isFinished || state.opponentSurrendered) && Boolean(state.pendingFinishData);
     setHidden("match-end-panel", !showEnd);
     const msg = $("match-end-message");
     if (showEnd && msg) {
@@ -339,7 +340,7 @@
     if (!data) return "試合が終了しました。";
     if (data.reason === "surrender") return `プレイヤー ${data.surrenderedBy} が降参しました！プレイヤー ${data.winner} の勝利です。`;
     if (data.reason === "disconnect") return `プレイヤー ${data.surrenderedBy} が離脱しました！プレイヤー ${data.winner} の勝利です。`;
-    return data.winner ? `プレイヤー ${data.winner} のゴールで終了！` : "試合が終了しました。";
+    return data.winner ? `プレイヤー ${data.winner} のゴールで勝利！` : "試合が終了しました。";
   }
 
   function buildMazeWithMeta(code, meta) {
@@ -594,7 +595,10 @@
         btn.className = "cell";
         if (start[0] === r && start[1] === c) {
           btn.classList.add("start");
-          btn.textContent = "S";
+          const token = document.createElement("div");
+          token.className = "token token-kaba";
+          token.textContent = "S";
+          btn.appendChild(token);
         } else if (goal[0] === r && goal[1] === c) {
           btn.classList.add("goal");
           btn.textContent = "G";
@@ -714,10 +718,30 @@
     });
   }
 
+  async function returnToTitleFromScreen() {
+    if (isPlayer() && state.status === "ongoing" && !state.opponentSurrendered) return;
+    clearCpuTimer();
+    const client = getSyncClient();
+    state.isExitingIntentional = true;
+    await disarmDisconnectForfeit();
+    try {
+      if (client && state.roomCode && state.role) {
+        await client.releaseSeat(state.roomCode, state.role, clientId);
+      }
+    } catch (_) {}
+    resetLocalState(false, true);
+    updateModeUi();
+    syncNavigationButtons();
+    showScreen("screen-title");
+    state.isExitingIntentional = false;
+  }
+
   // イベント登録
   const onClick = (id, fn) => $(id) && $(id).addEventListener("click", fn);
 
   onClick("btn-toggle-bgm", toggleBgm);
+  onClick("btn-back-title-setup", returnToTitleFromScreen);
+  onClick("btn-back-title-play", returnToTitleFromScreen);
 
   onClick("btn-cpu-setup", () => {
     resetLocalState(false, true);
@@ -979,17 +1003,26 @@
           }
         }
 
-        if (step.reachedGoal) {
+        const goalCoord = state.oppMaze && state.oppMaze.goal;
+        const reached = Boolean(step.reachedGoal || (goalCoord && sameCoord(state.pos, goalCoord)));
+
+        if (reached) {
           state.reachedGoal = true;
           if (state.cpuMode) {
-            runCpuTurn();
+            state.status = "win";
+            state.revealOppWalls = true;
+            state.cpuTurnActive = false;
+            clearCpuTimer();
+            if ($("play-status")) $("play-status").textContent = "ゴール到達！あなたの勝利です！";
+            renderPlayBoards();
           } else {
             const finishedAt = Date.now();
             state.status = "win";
             state.revealOppWalls = true;
+            state.pendingFinishData = { winner: state.role, finishedAt, reason: "goal" };
             await disarmDisconnectForfeit();
             syncNavigationButtons();
-            if ($("play-status")) $("play-status").textContent = `プレイヤー ${state.role} の勝利！`;
+            if ($("play-status")) $("play-status").textContent = `ゴール到達！プレイヤー ${state.role} の勝利！`;
             renderPlayBoards();
             const client = getSyncClient();
             if (client && state.roomCode && isPlayer()) {
