@@ -233,7 +233,8 @@ button.active-toggle {
   display: grid;
   grid-template-columns: repeat(6, 44px);
   grid-template-rows: repeat(6, 44px);
-  width: fit-content;
+  width: 270px;
+  height: 270px;
   flex: 0 0 auto;
   margin: 0 auto;
   background: #ffffff;
@@ -243,10 +244,10 @@ button.active-toggle {
 }
 
 #setup-board.board {
-  grid-template-columns: repeat(6, 62px);
-  grid-template-rows: repeat(6, 62px);
-  width: 378px;
-  height: 378px;
+  grid-template-columns: repeat(6, 44px);
+  grid-template-rows: repeat(6, 44px);
+  width: 270px;
+  height: 270px;
 }
 
 .cell {
@@ -367,47 +368,21 @@ button.active-toggle {
 }
 
 @media (max-width: 700px) {
-  .app {
-    padding: 12px 8px 28px;
-  }
-
   .dual-boards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .board-card {
-    padding: 6px;
-    border-radius: 10px;
-  }
-
-  .board-header {
-    gap: 4px;
-    margin-bottom: 6px;
-  }
-
-  .board-title {
-    font-size: 0.78rem;
-  }
-
-  .turn-badge {
-    font-size: 0.68rem;
-    padding: 2px 6px;
+    grid-template-columns: 1fr;
   }
 
   .board {
-    grid-template-columns: repeat(6, 38px);
-    grid-template-rows: repeat(6, 38px);
-    width: fit-content;
-    height: auto;
-    border-width: 3px;
+    grid-template-columns: repeat(6, 36px);
+    grid-template-rows: repeat(6, 36px);
+    width: 222px;
+    height: 222px;
   }
 
   #setup-board.board {
-    grid-template-columns: repeat(6, 52px);
-    grid-template-rows: repeat(6, 52px);
-    width: 318px;
-    height: 318px;
-    border-width: 3px;
+    grid-template-columns: repeat(6, 30px);
+    grid-template-rows: repeat(6, 30px);
+    width: 186px;
+    height: 186px;
   }
 }
