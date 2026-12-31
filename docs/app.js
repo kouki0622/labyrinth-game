@@ -74,7 +74,6 @@
   function syncEndUi() {
     const isFinished = state.status === "win" || state.status === "lose" || state.status === "draw";
     setHidden("match-end-panel", !isFinished);
-    setHidden("cpu-controls", isFinished || state.status === "ongoing");
     if (isFinished && $("match-end-message")) {
       $("match-end-message").textContent =
         state.status === "win"
@@ -305,6 +304,7 @@
     syncEndUi();
     if ($("play-status")) $("play-status").textContent = "ターン 1：あなたの番です。";
     renderPlayBoards();
+    showScreen("screen-play");
   }
 
   const onClick = (id, fn) => $(id)?.addEventListener("click", fn);
@@ -365,14 +365,7 @@
     if ($("btn-to-play")) $("btn-to-play").disabled = false;
   });
 
-  onClick("btn-to-play", () => {
-    if (!state.validatedMazeCode) return;
-    resetMatchState(true);
-    renderPlayBoards();
-    showScreen("screen-play");
-  });
-
-  onClick("btn-start-cpu", startMatch);
+  onClick("btn-to-play", startMatch);
 
   document.querySelectorAll(".dir-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
