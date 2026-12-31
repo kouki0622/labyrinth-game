@@ -13,8 +13,17 @@
 
   const cloneCoord = (coord) => (Array.isArray(coord) && coord.length >= 2 ? [Number(coord[0]), Number(coord[1])] : [...FIXED_START]);
   const sameCoord = (a, b) => Array.isArray(a) && Array.isArray(b) && a[0] === b[0] && a[1] === b[1];
-  const toWallSet = (walls) => (!walls ? new Set() : walls instanceof Set ? walls : new Set(walls));
-  const decodeFixedMaze = (code) => ({ ...E.decodeMaze(code), start: [...FIXED_START], goal: [...FIXED_GOAL] });
+  const toWallSet = (walls) => (!walls ? new Set() : walls instanceof Set ? new Set(walls) : new Set(walls));
+
+  function decodeFixedMaze(code) {
+    const decoded = E.decodeMaze(code) || {};
+    return {
+      ...decoded,
+      wallSet: toWallSet(decoded.wallSet),
+      start: [...FIXED_START],
+      goal: [...FIXED_GOAL],
+    };
+  }
 
   const state = {
     wallSet: new Set(),
@@ -154,13 +163,15 @@
     const reveal = Boolean((state.revealOppWalls || gameOver) && state.oppMaze);
     renderBoard($("play-board-mine"), {
       wallSet: reveal ? state.oppMaze.wallSet : state.knownWalls,
-      pos: state.oppMaze ? state.pos : null,
+      pos: state.oppMaze ? state.pos : [...FIXED_START],
       tokenText: "YOU",
-      showGoal: Boolean(state.oppMaze),
+      showGoal: true,
     });
 
+    // CPUが攻略する盤面には、常にプレイヤーが作成した迷路（state.wallSet）を表示する
+    const playerMazeWalls = state.cpuMaze?.wallSet?.size ? state.cpuMaze.wallSet : state.wallSet;
     renderBoard($("play-board-opp"), {
-      wallSet: state.cpuMaze ? state.cpuMaze.wallSet : state.wallSet,
+      wallSet: playerMazeWalls,
       pos: state.cpuMoved ? state.cpuPos : [...FIXED_START],
       tokenText: "CPU",
       tokenClass: "cpu",
@@ -287,13 +298,19 @@
     if (!state.validatedMazeCode) return;
     clearCpuTimer();
     const cpuMaze = E.generateRandomMaze(E.GRID_SIZE, E.REQUIRED_WALLS, [...FIXED_START], [...FIXED_GOAL]);
+    const encodedOpp = E.encodeMaze({ ...cpuMaze, start: [...FIXED_START], goal: [...FIXED_GOAL] });
+    const decodedPlayerMaze = decodeFixedMaze(state.validatedMazeCode);
+    if (!decodedPlayerMaze.wallSet.size && state.wallSet.size) {
+      decodedPlayerMaze.wallSet = new Set(state.wallSet);
+    }
+
     Object.assign(state, {
-      oppMaze: decodeFixedMaze(E.encodeMaze({ ...cpuMaze, start: [...FIXED_START], goal: [...FIXED_GOAL] })),
+      oppMaze: decodeFixedMaze(encodedOpp),
       pos: [...FIXED_START],
       knownWalls: new Set(),
       revealOppWalls: false,
       reachedGoal: false,
-      cpuMaze: decodeFixedMaze(state.validatedMazeCode),
+      cpuMaze: decodedPlayerMaze,
       cpuPos: [...FIXED_START],
       cpuKnownWalls: new Set(),
       cpuMoved: false,
