@@ -39,6 +39,15 @@
     return "";
   }
 
+  const obsMazeCache = new Map();
+  const decodeFixedMaze = (code) => {
+    if (!code) return null;
+    if (!obsMazeCache.has(code)) {
+      obsMazeCache.set(code, { ...E.decodeMaze(code), start: [...FIXED_START], goal: [...FIXED_GOAL] });
+    }
+    return obsMazeCache.get(code);
+  };
+
   const state = {
     gameMode: "cpu", // "cpu" | "pvp"
     role: null, // "A" | "B" | "OBS"
@@ -53,7 +62,7 @@
     autoDissolveKey: null,
     roomData: null,
     lastResetAt: null,
-    handledFinishKey: null,
+    lastHandledFinishAt: null,
     pendingFinishData: null,
     opponentSurrendered: false,
     isExitingIntentional: false,
@@ -77,14 +86,6 @@
     cpuPos: [...FIXED_START],
     cpuKnownWalls: new Set(),
     cpuMoved: false,
-
-    obsMazeA: null,
-    obsMazeB: null,
-    obsPosA: [...FIXED_START],
-    obsPosB: [...FIXED_START],
-    obsTurn: 0,
-    obsCodeA: "",
-    obsCodeB: "",
   };
 
   const isCpuMode = () => state.gameMode === "cpu";
@@ -94,17 +95,16 @@
 
   function getAuthoritativeTurn() {
     if (isCpuMode()) return Number(state.turn || 1);
-    const dbTurn = state.roomData && Number.isFinite(Number(state.roomData.turn)) ? Number(state.roomData.turn) : null;
-    return dbTurn !== null ? dbTurn : Number(state.turn || 1);
+    const dbTurn = state.roomData?.turn;
+    return Number.isFinite(Number(dbTurn)) ? Number(dbTurn) : Number(state.turn || 1);
   }
 
   function isMyTurn() {
     if (state.status !== "ongoing" || state.isSendingMove) return false;
     if (isCpuMode()) return !state.cpuAnimating && state.cpuTurnActive;
     if (!isPlayer()) return false;
-    if (state.roomData && state.roomData.status && state.roomData.status !== "ongoing" && state.roomData.status !== "setup") {
-      return false;
-    }
+    const roomStatus = state.roomData?.status;
+    if (roomStatus && roomStatus !== "ongoing" && roomStatus !== "setup") return false;
     return getTurnOwner(getAuthoritativeTurn()) === state.role;
   }
 
@@ -134,7 +134,7 @@
 
   function getSyncClient() {
     if (state.syncClient) return state.syncClient;
-    if (!S || typeof S.createFirebaseSync !== "function") return null;
+    if (!S?.createFirebaseSync) return null;
     try {
       state.syncClient = S.createFirebaseSync();
       return state.syncClient;
@@ -145,24 +145,20 @@
   }
 
   function clearCpuTimer() {
-    if (state.cpuAnimTimer) {
-      clearTimeout(state.cpuAnimTimer);
-      state.cpuAnimTimer = null;
-    }
+    if (state.cpuAnimTimer) clearTimeout(state.cpuAnimTimer);
+    state.cpuAnimTimer = null;
     state.cpuAnimating = false;
   }
 
   function clearAutoDissolveTimer() {
-    if (state.autoDissolveTimer) {
-      clearTimeout(state.autoDissolveTimer);
-      state.autoDissolveTimer = null;
-    }
+    if (state.autoDissolveTimer) clearTimeout(state.autoDissolveTimer);
+    state.autoDissolveTimer = null;
     state.autoDissolveKey = null;
   }
 
   async function disarmDisconnectForfeit() {
     const client = getSyncClient();
-    if (client && state.disconnectForfeitRef && typeof client.cancelDisconnectForfeit === "function") {
+    if (client && state.disconnectForfeitRef) {
       await client.cancelDisconnectForfeit(state.disconnectForfeitRef);
     }
     state.disconnectForfeitRef = null;
@@ -195,16 +191,9 @@
       cpuPos: [...FIXED_START],
       cpuKnownWalls: new Set(),
       cpuMoved: false,
-      handledFinishKey: null,
+      lastHandledFinishAt: null,
       pendingFinishData: null,
       opponentSurrendered: false,
-      obsMazeA: null,
-      obsMazeB: null,
-      obsPosA: [...FIXED_START],
-      obsPosB: [...FIXED_START],
-      obsTurn: 0,
-      obsCodeA: "",
-      obsCodeB: "",
       turn: 0,
       status: "idle",
     });
@@ -241,7 +230,7 @@
     setHidden("pvp-entry-panel", isCpuMode());
     setHidden("role-select-box", isCpuMode() || !state.roomCode);
     document.querySelectorAll(".role-btn").forEach((b) => b.classList.toggle("active", b.dataset.role === state.role));
-    updateSeatButtons(state.roomData && state.roomData.seats);
+    updateSeatButtons(state.roomData?.seats);
   }
 
   function formatFinishText(data) {
@@ -275,7 +264,7 @@
     }
   }
 
-  async function applyTitleReset(statusMessage, keepMaze = false) {
+  function applyTitleReset(statusMessage, keepMaze = false) {
     resetLocalState(false, keepMaze);
     if (statusMessage && $("room-status")) $("room-status").textContent = statusMessage;
     updateModeUi();
@@ -283,7 +272,29 @@
     showScreen("screen-title");
   }
 
-  const buildFixedMaze = (code) => ({ ...E.decodeMaze(code), start: [...FIXED_START], goal: [...FIXED_GOAL] });
+  async function finalizeRoomSession({ dissolve = false, surrenderWinner = null, rematchWinner = null, statusMessage = null, keepMaze = false } = {}) {
+    clearCpuTimer();
+    const client = getSyncClient();
+    state.isExitingIntentional = true;
+    await disarmDisconnectForfeit();
+    try {
+      if (client && dissolve) {
+        state.lastResetAt = await client.dissolveRoom(state.roomCode || DEFAULT_ROOM_CODE);
+      } else if (client && state.roomCode) {
+        if (surrenderWinner && state.role) {
+          await client.surrenderMatch(state.roomCode, state.role, surrenderWinner, "surrender");
+        }
+        if (rematchWinner && state.role === rematchWinner) {
+          await client.resetRoomForRematch(state.roomCode);
+        }
+        if (state.role) {
+          await client.releaseSeat(state.roomCode, state.role, clientId);
+        }
+      }
+    } catch (_) {}
+    applyTitleReset(statusMessage, keepMaze);
+    state.isExitingIntentional = false;
+  }
 
   function scheduleAutoDissolve(data, finishKey, fallbackMs = Date.now()) {
     if (isCpuMode() || !state.roomCode || state.role !== (data?.winner || "A")) return;
@@ -291,22 +302,14 @@
 
     clearAutoDissolveTimer();
     state.autoDissolveKey = finishKey;
-    const finishedAtMs = Number.isFinite(Number(data?.finishedAt)) && Number(data.finishedAt) > 0 ? Number(data.finishedAt) : fallbackMs;
+    const rawTs = Number(data?.finishedAt);
+    const finishedAtMs = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : fallbackMs;
     const remainingMs = Math.max(0, AUTO_DISSOLVE_MS - Math.max(0, Date.now() - finishedAtMs));
 
-    const run = async () => {
+    const run = () => {
       clearAutoDissolveTimer();
       if (isCpuMode() || state.roomData?.status !== "finished") return;
-      const client = getSyncClient();
-      if (!client?.dissolveRoom) return;
-      state.isExitingIntentional = true;
-      await disarmDisconnectForfeit();
-      try {
-        state.lastResetAt = await client.dissolveRoom(state.roomCode || DEFAULT_ROOM_CODE);
-        await applyTitleReset("試合終了から10分が経過したため部屋を自動解散しました。", false);
-      } finally {
-        state.isExitingIntentional = false;
-      }
+      finalizeRoomSession({ dissolve: true, statusMessage: "試合終了から10分が経過したため部屋を自動解散しました。", keepMaze: false });
     };
 
     if (remainingMs === 0) run();
@@ -317,7 +320,7 @@
     const opp = getOpponentRole();
     if (!opp || !data?.mazes?.[opp] || !data?.readyForPlay?.[opp]) return false;
 
-    state.oppMaze = buildFixedMaze(data.mazes[opp]);
+    state.oppMaze = decodeFixedMaze(data.mazes[opp]);
     state.pos = [...FIXED_START];
     state.knownWalls = new Set();
     state.revealOppWalls = false;
@@ -350,7 +353,7 @@
 
     if (data.status === "setup" && Object.keys(data.mazes || {}).length === 0) {
       clearAutoDissolveTimer();
-      if (state.oppMaze || state.obsMazeA || state.handledFinishKey) resetLocalState(true, false);
+      if (state.oppMaze || state.lastHandledFinishAt) resetLocalState(true, false);
       renderPlayBoards();
       return;
     }
@@ -358,8 +361,8 @@
     if (data.status === "finished") {
       const finishKey = `${data.finishedAt || "no-ts"}:${data.winner || ""}:${data.reason || ""}:${data.surrenderedBy || ""}`;
       scheduleAutoDissolve(data, finishKey);
-      if (finishKey !== state.handledFinishKey) {
-        state.handledFinishKey = finishKey;
+      if (finishKey !== state.lastHandledFinishAt) {
+        state.lastHandledFinishAt = finishKey;
         state.pendingFinishData = { ...data };
         state.waitingForOpponent = false;
         disarmDisconnectForfeit();
@@ -383,29 +386,13 @@
 
     if (isPlayer() && state.status === "ongoing") {
       const prevTurn = state.turn;
-      const nextTurn = Number(data.turn || prevTurn || 1);
+      const nextTurn = getAuthoritativeTurn();
       state.turn = nextTurn;
       const owner = getTurnOwner(nextTurn);
       if ($("play-status") && nextTurn !== prevTurn) {
         $("play-status").textContent =
           owner === state.role ? `ターン ${nextTurn}：あなたの番です。` : `ターン ${nextTurn}：プレイヤー ${owner} の番です。`;
       }
-    }
-
-    if (isObserver()) {
-      const mazes = data.mazes || {};
-      const pos = data.positions || {};
-      if (mazes.A && mazes.A !== state.obsCodeA) {
-        state.obsMazeA = buildFixedMaze(mazes.A);
-        state.obsCodeA = mazes.A;
-      }
-      if (mazes.B && mazes.B !== state.obsCodeB) {
-        state.obsMazeB = buildFixedMaze(mazes.B);
-        state.obsCodeB = mazes.B;
-      }
-      if (Array.isArray(pos.A)) state.obsPosA = cloneCoord(pos.A);
-      if (Array.isArray(pos.B)) state.obsPosB = cloneCoord(pos.B);
-      if (data.turn) state.obsTurn = Number(data.turn);
     }
 
     renderPlayBoards();
@@ -450,14 +437,18 @@
     const gameOver = state.status === "win" || state.status === "lose" || state.status === "draw";
     const mineCard = $("card-board-mine");
     const oppCard = $("card-board-opp");
-    [mineCard, oppCard].forEach((el) => el && el.classList.remove("turn-mine", "turn-opp"));
+    [mineCard, oppCard].forEach((el) => el?.classList.remove("turn-mine", "turn-opp"));
 
     if (observer) {
-      renderBoard($("play-board-mine"), { wallSet: state.obsMazeA?.wallSet, pos: state.obsMazeA ? state.obsPosA : null, goal: FIXED_GOAL, tokenText: "A", showGoal: Boolean(state.obsMazeA) });
-      renderBoard($("play-board-opp"), { wallSet: state.obsMazeB?.wallSet, pos: state.obsMazeB ? state.obsPosB : null, goal: FIXED_GOAL, tokenText: "B", tokenClass: "cpu", showGoal: Boolean(state.obsMazeB) });
+      const mazes = state.roomData?.mazes || {};
+      const pos = state.roomData?.positions || {};
+      const mazeA = decodeFixedMaze(mazes.A);
+      const mazeB = decodeFixedMaze(mazes.B);
+      renderBoard($("play-board-mine"), { wallSet: mazeA?.wallSet, pos: mazeA ? cloneCoord(pos.A) : null, goal: FIXED_GOAL, tokenText: "A", showGoal: Boolean(mazeA) });
+      renderBoard($("play-board-opp"), { wallSet: mazeB?.wallSet, pos: mazeB ? cloneCoord(pos.B) : null, goal: FIXED_GOAL, tokenText: "B", tokenClass: "cpu", showGoal: Boolean(mazeB) });
       if ($("badge-board-mine")) $("badge-board-mine").textContent = "A";
       if ($("badge-board-opp")) $("badge-board-opp").textContent = "B";
-      if ($("play-header")) $("play-header").textContent = `[PVP / 観戦] ターン ${state.obsTurn}`;
+      if ($("play-header")) $("play-header").textContent = `[PVP / 観戦] ターン ${getAuthoritativeTurn()}`;
       return;
     }
 
@@ -471,8 +462,7 @@
       showGoal: Boolean(state.oppMaze),
     });
 
-    const roomPos = state.roomData?.positions?.[oppRole];
-    const oppDisplayPos = cpu ? (state.cpuMoved ? state.cpuPos : [...FIXED_START]) : cloneCoord(roomPos, FIXED_START);
+    const oppDisplayPos = cpu ? (state.cpuMoved ? state.cpuPos : [...FIXED_START]) : cloneCoord(state.roomData?.positions?.[oppRole], FIXED_START);
     renderBoard($("play-board-opp"), {
       wallSet: cpu && state.cpuMaze ? state.cpuMaze.wallSet : state.wallSet,
       pos: oppDisplayPos,
@@ -589,18 +579,10 @@
     state.cpuAnimTimer = setTimeout(tick, 190);
   }
 
-  async function returnToTitleFromScreen() {
-    if (isPlayer() && state.status === "ongoing" && !state.opponentSurrendered) return;
-    clearCpuTimer();
-    const client = getSyncClient();
-    state.isExitingIntentional = true;
-    await disarmDisconnectForfeit();
-    try {
-      if (client && state.roomCode && state.role) await client.releaseSeat(state.roomCode, state.role, clientId);
-    } catch (_) {}
-    await applyTitleReset(null, true);
-    state.isExitingIntentional = false;
-  }
+  const returnToTitleFromScreen = () => {
+    if (isPlayer() && state.status === "ongoing" && !state.opponentSurrendered) return Promise.resolve();
+    return finalizeRoomSession({ keepMaze: true });
+  };
 
   const onClick = (id, fn) => $(id) && $(id).addEventListener("click", fn);
 
@@ -651,47 +633,24 @@
     else renderPlayBoards();
   });
 
-  onClick("btn-dissolve-room", async () => {
+  onClick("btn-dissolve-room", () => {
     if (!window.confirm("本当に部屋を解散しますか？")) return;
-    const client = getSyncClient();
-    state.isExitingIntentional = true;
-    await disarmDisconnectForfeit();
-    try {
-      if (client) state.lastResetAt = await client.dissolveRoom(state.roomCode || DEFAULT_ROOM_CODE);
-      await applyTitleReset("部屋を解散しました。", false);
-    } finally {
-      state.isExitingIntentional = false;
-    }
+    return finalizeRoomSession({ dissolve: true, statusMessage: "部屋を解散しました。", keepMaze: false });
   });
 
-  onClick("btn-surrender", async () => {
+  onClick("btn-surrender", () => {
     if (!isPlayer() || !window.confirm("降参しますか？")) return;
-    const loser = state.role;
-    const winner = getOpponentRole(loser);
-    const client = getSyncClient();
-    state.isExitingIntentional = true;
-    await disarmDisconnectForfeit();
-    if (client && state.roomCode && winner) await client.surrenderMatch(state.roomCode, loser, winner, "surrender");
-    if (client && state.roomCode && loser) await client.releaseSeat(state.roomCode, loser, clientId);
-    await applyTitleReset(null, false);
-    state.isExitingIntentional = false;
+    return finalizeRoomSession({ surrenderWinner: getOpponentRole(state.role), keepMaze: false });
   });
 
-  onClick("btn-end-return-room", async () => {
+  onClick("btn-end-return-room", () => {
     if (isCpuMode()) {
       resetLocalState(false, true);
       updateModeUi();
       renderSetupBoard();
       return showScreen("screen-setup");
     }
-    const winner = state.pendingFinishData?.winner;
-    const client = getSyncClient();
-    state.isExitingIntentional = true;
-    await disarmDisconnectForfeit();
-    if (client && state.roomCode && state.role === winner) await client.resetRoomForRematch(state.roomCode);
-    if (client && state.roomCode && state.role) await client.releaseSeat(state.roomCode, state.role, clientId);
-    await applyTitleReset(null, false);
-    state.isExitingIntentional = false;
+    return finalizeRoomSession({ rematchWinner: state.pendingFinishData?.winner, keepMaze: false });
   });
 
   document.querySelectorAll(".mode-tab").forEach((tab) => {
@@ -798,12 +757,12 @@
     clearCpuTimer();
     const cpuMaze = E.generateRandomMaze(E.GRID_SIZE, E.REQUIRED_WALLS, [...FIXED_START], [...FIXED_GOAL]);
     Object.assign(state, {
-      oppMaze: buildFixedMaze(E.encodeMaze({ ...cpuMaze, start: [...FIXED_START], goal: [...FIXED_GOAL] })),
+      oppMaze: decodeFixedMaze(E.encodeMaze({ ...cpuMaze, start: [...FIXED_START], goal: [...FIXED_GOAL] })),
       pos: [...FIXED_START],
       knownWalls: new Set(),
       revealOppWalls: false,
       reachedGoal: false,
-      cpuMaze: buildFixedMaze(state.validatedMazeCode),
+      cpuMaze: decodeFixedMaze(state.validatedMazeCode),
       cpuPos: [...FIXED_START],
       cpuKnownWalls: new Set(),
       cpuMoved: false,
@@ -826,8 +785,7 @@
       state.isSendingMove = true;
       try {
         if (!isCpuMode()) {
-          const client = getSyncClient();
-          const latest = client?.fetchRoomSnapshot ? await client.fetchRoomSnapshot(state.roomCode) : null;
+          const latest = await getSyncClient()?.fetchRoomSnapshot?.(state.roomCode);
           if (latest) {
             state.roomData = latest;
             const latestTurn = Number(latest.turn || 1);
@@ -846,9 +804,9 @@
           } else {
             const client = getSyncClient();
             if (client && state.roomCode && isPlayer()) {
-              state.turn = await client.advanceTurnAfterHit(state.roomCode, state.turn, state.role, { dir, pos: state.pos, hit: true });
+              state.turn = await client.advanceTurnAfterHit(state.roomCode, getAuthoritativeTurn(), state.role, { dir, pos: state.pos, hit: true });
             }
-            if ($("play-status")) $("play-status").textContent = `壁に衝突！ターン ${state.turn}：相手の番です。`;
+            if ($("play-status")) $("play-status").textContent = `壁に衝突！ターン ${getAuthoritativeTurn()}：相手の番です。`;
             renderPlayBoards();
           }
           return;
@@ -876,7 +834,7 @@
             syncNavigationButtons();
             if ($("play-status")) $("play-status").textContent = `ゴール到達！プレイヤー ${state.role} の勝利！`;
             renderPlayBoards();
-            if (isPlayer()) await getSyncClient()?.finishMatch?.(state.roomCode, state.role, state.pos, state.turn);
+            if (isPlayer()) await getSyncClient()?.finishMatch?.(state.roomCode, state.role, state.pos, getAuthoritativeTurn());
             scheduleAutoDissolve({ winner: state.role, finishedAt }, `${finishedAt}:${state.role}:goal`, finishedAt);
           }
         } else {

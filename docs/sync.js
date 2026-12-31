@@ -10,6 +10,22 @@
     measurementId: "G-SCYKQRWRVV",
   };
 
+  function buildRoomResetFields() {
+    return {
+      turn: 1,
+      status: "setup",
+      winner: null,
+      reason: null,
+      surrenderedBy: null,
+      finishedAt: null,
+      mazes: {},
+      mazesMeta: {},
+      readyForPlay: { A: false, B: false },
+      moves: {},
+      positions: { A: null, B: null },
+    };
+  }
+
   function createFirebaseSync() {
     if (!window.firebase) {
       throw new Error("Firebase SDK が読み込まれていません。");
@@ -24,17 +40,7 @@
       return {
         createdAt: Date.now(),
         resetAt,
-        turn: 1,
-        status: "setup",
-        winner: null,
-        reason: null,
-        surrenderedBy: null,
-        finishedAt: null,
-        mazes: {},
-        mazesMeta: {},
-        readyForPlay: { A: false, B: false },
-        moves: {},
-        positions: { A: [0, 0], B: [0, 0] },
+        ...buildRoomResetFields(),
         seats: { A: null, B: null, observers: {} },
       };
     }
@@ -63,12 +69,9 @@
 
       async claimSeat(code, role, clientId) {
         if (role === "OBS") {
-          await roomRef(code).child(`seats/observers/${clientId}`).set({
-            joinedAt: Date.now(),
-          });
+          await roomRef(code).child(`seats/observers/${clientId}`).set({ joinedAt: Date.now() });
           return { ok: true, role: "OBS" };
         }
-
         const seatRef = roomRef(code).child(`seats/${role}`);
         const result = await seatRef.transaction((current) => {
           if (!current || current.clientId === clientId) {
@@ -76,11 +79,7 @@
           }
           return;
         });
-
-        if (!result.committed) {
-          return { ok: false, reason: "occupied" };
-        }
-        return { ok: true, role };
+        return result.committed ? { ok: true, role } : { ok: false, reason: "occupied" };
       },
 
       async releaseSeat(code, role, clientId) {
@@ -90,12 +89,7 @@
           return;
         }
         const seatRef = roomRef(code).child(`seats/${role}`);
-        await seatRef.transaction((current) => {
-          if (current && current.clientId === clientId) {
-            return null;
-          }
-          return current;
-        });
+        await seatRef.transaction((current) => (current && current.clientId === clientId ? null : current));
       },
 
       saveMaze(code, role, encodedMaze) {
@@ -111,20 +105,23 @@
       },
 
       updatePosition(code, role, pos) {
-        return roomRef(code).update({
-          [`positions/${role}`]: pos,
+        return roomRef(code).update({ [`positions/${role}`]: pos });
+      },
+
+      async advanceTurnAfterHit(code, expectedTurn, role, movePayload) {
+        const ref = roomRef(code);
+        await ref.child(`moves/${expectedTurn}/${role}`).set(movePayload);
+
+        const res = await ref.child("turn").transaction((current) => {
+          const cur = Number(current || 1);
+          return cur === Number(expectedTurn) ? cur + 1 : undefined;
         });
-      },
 
-      submitMove(code, turn, role, movePayload) {
-        return roomRef(code).child(`moves/${turn}/${role}`).set(movePayload);
-      },
-
-      async advanceTurnAfterHit(code, turn, role, movePayload) {
-        const nextTurn = Number(turn) + 1;
-        await roomRef(code).child(`moves/${turn}/${role}`).set(movePayload);
-        await roomRef(code).update({ turn: nextTurn });
-        return nextTurn;
+        if (res.committed && res.snapshot) {
+          return Number(res.snapshot.val());
+        }
+        const latest = await ref.child("turn").get();
+        return latest.exists() ? Number(latest.val()) : Number(expectedTurn);
       },
 
       finishMatch(code, winnerRole, positions, turn) {
@@ -151,8 +148,7 @@
 
       async armDisconnectForfeit(code, loserRole, winnerRole) {
         if (!code || (loserRole !== "A" && loserRole !== "B")) return null;
-        const ref = roomRef(code);
-        const disconnectRef = ref.onDisconnect();
+        const disconnectRef = roomRef(code).onDisconnect();
         await disconnectRef.update({
           status: "finished",
           winner: winnerRole,
@@ -167,29 +163,11 @@
         if (!disconnectRef) return;
         try {
           await disconnectRef.cancel();
-        } catch (_) {
-          // 無視
-        }
+        } catch (_) {}
       },
 
       resetRoomForRematch(code) {
-        return roomRef(code).update({
-          status: "setup",
-          winner: null,
-          reason: null,
-          surrenderedBy: null,
-          finishedAt: null,
-          turn: 1,
-          mazes: {},
-          mazesMeta: {},
-          readyForPlay: { A: false, B: false },
-          moves: {},
-          positions: { A: [0, 0], B: [0, 0] },
-        });
-      },
-
-      commitTurnResult(code, nextTurn, positions, status) {
-        return roomRef(code).update({ turn: nextTurn, positions, status });
+        return roomRef(code).update(buildRoomResetFields());
       },
 
       subscribe(code, onData) {
