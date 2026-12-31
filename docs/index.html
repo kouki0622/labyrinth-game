@@ -62,12 +62,10 @@
         <strong id="setup-role-label">迷路作成</strong>
       </header>
       <p class="hint">
-        スタート・ゴール・壁20個を設定し、「検証して確定」を押してから対戦へ進んでください。
+        スタート（左上）・ゴール（右下）は固定です。壁20個を設定し、「検証して確定」を押してから対戦へ進んでください。
       </p>
       <div class="toolbar">
-        <button class="mode-btn active" type="button" data-mode="start">スタート</button>
-        <button class="mode-btn" type="button" data-mode="goal">ゴール</button>
-        <button class="mode-btn" type="button" data-mode="wall">壁（辺をタップ）</button>
+        <button class="mode-btn active" type="button" data-mode="wall">壁（辺をタップ）</button>
       </div>
       <div class="status-row">
         <span id="wall-count">壁: 0 / 20</span>
@@ -124,7 +122,7 @@
         </div>
       </div>
 
-      <!-- 相手降参・試合終了時の帰還パネル（降参/終了時のみ表示） -->
+      <!-- 試合終了・降参時の帰還パネル -->
       <div id="match-end-panel" class="panel hidden">
         <div id="match-end-message" class="status-banner">試合が終了しました。</div>
         <div class="actions">
