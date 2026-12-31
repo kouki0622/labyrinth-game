@@ -367,15 +367,56 @@ button.active-toggle {
 }
 
 @media (max-width: 700px) {
+  .app {
+    padding: 12px 8px 28px;
+  }
+
   .dual-boards {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .board-card {
+    padding: 6px;
+    border-radius: 10px;
+  }
+
+  .board-header {
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+
+  .board-title {
+    font-size: 0.78rem;
+  }
+
+  .turn-badge {
+    font-size: 0.68rem;
+    padding: 2px 6px;
   }
 
   .board {
-    grid-template-columns: repeat(6, 44px);
-    grid-template-rows: repeat(6, 44px);
+    grid-template-columns: repeat(6, 24px);
+    grid-template-rows: repeat(6, 24px);
     width: fit-content;
     height: auto;
+    border-width: 2px;
+  }
+
+  .cell.wall-top {
+    border-top-width: 3px;
+  }
+
+  .cell.wall-bottom {
+    border-bottom-width: 3px;
+  }
+
+  .cell.wall-left {
+    border-left-width: 3px;
+  }
+
+  .cell.wall-right {
+    border-right-width: 3px;
   }
 
   #setup-board.board {
@@ -383,5 +424,22 @@ button.active-toggle {
     grid-template-rows: repeat(6, 52px);
     width: 318px;
     height: 318px;
+    border-width: 3px;
+  }
+
+  #setup-board .cell.wall-top {
+    border-top-width: 4px;
+  }
+
+  #setup-board .cell.wall-bottom {
+    border-bottom-width: 4px;
+  }
+
+  #setup-board .cell.wall-left {
+    border-left-width: 4px;
+  }
+
+  #setup-board .cell.wall-right {
+    border-right-width: 4px;
   }
 }
