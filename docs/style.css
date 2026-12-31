@@ -231,10 +231,9 @@ button.active-toggle {
 
 .board {
   display: grid;
-  grid-template-columns: repeat(6, 44px);
-  grid-template-rows: repeat(6, 44px);
-  width: 270px;
-  height: 270px;
+  grid-template-columns: repeat(6, 52px);
+  grid-template-rows: repeat(6, 52px);
+  width: fit-content;
   flex: 0 0 auto;
   margin: 0 auto;
   background: #ffffff;
@@ -244,10 +243,10 @@ button.active-toggle {
 }
 
 #setup-board.board {
-  grid-template-columns: repeat(6, 44px);
-  grid-template-rows: repeat(6, 44px);
-  width: 270px;
-  height: 270px;
+  grid-template-columns: repeat(6, 62px);
+  grid-template-rows: repeat(6, 62px);
+  width: 378px;
+  height: 378px;
 }
 
 .cell {
@@ -373,16 +372,16 @@ button.active-toggle {
   }
 
   .board {
-    grid-template-columns: repeat(6, 36px);
-    grid-template-rows: repeat(6, 36px);
-    width: 222px;
-    height: 222px;
+    grid-template-columns: repeat(6, 44px);
+    grid-template-rows: repeat(6, 44px);
+    width: fit-content;
+    height: auto;
   }
 
   #setup-board.board {
-    grid-template-columns: repeat(6, 38px);
-    grid-template-rows: repeat(6, 38px);
-    width: 234px;
-    height: 234px;
+    grid-template-columns: repeat(6, 52px);
+    grid-template-rows: repeat(6, 52px);
+    width: 318px;
+    height: 318px;
   }
 }
