@@ -231,8 +231,8 @@ button.active-toggle {
 
 .board {
   display: grid;
-  grid-template-columns: repeat(6, 52px);
-  grid-template-rows: repeat(6, 52px);
+  grid-template-columns: repeat(6, 44px);
+  grid-template-rows: repeat(6, 44px);
   width: fit-content;
   flex: 0 0 auto;
   margin: 0 auto;
@@ -396,27 +396,11 @@ button.active-toggle {
   }
 
   .board {
-    grid-template-columns: repeat(6, 24px);
-    grid-template-rows: repeat(6, 24px);
+    grid-template-columns: repeat(6, 38px);
+    grid-template-rows: repeat(6, 38px);
     width: fit-content;
     height: auto;
-    border-width: 2px;
-  }
-
-  .cell.wall-top {
-    border-top-width: 3px;
-  }
-
-  .cell.wall-bottom {
-    border-bottom-width: 3px;
-  }
-
-  .cell.wall-left {
-    border-left-width: 3px;
-  }
-
-  .cell.wall-right {
-    border-right-width: 3px;
+    border-width: 3px;
   }
 
   #setup-board.board {
@@ -425,21 +409,5 @@ button.active-toggle {
     width: 318px;
     height: 318px;
     border-width: 3px;
-  }
-
-  #setup-board .cell.wall-top {
-    border-top-width: 4px;
-  }
-
-  #setup-board .cell.wall-bottom {
-    border-bottom-width: 4px;
-  }
-
-  #setup-board .cell.wall-left {
-    border-left-width: 4px;
-  }
-
-  #setup-board .cell.wall-right {
-    border-right-width: 4px;
   }
 }
